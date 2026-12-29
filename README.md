@@ -41,6 +41,8 @@ python -m http.server 8000
 
 Then open http://localhost:8000. The tests are at http://localhost:8000/tests/.
 
+After changing a script or `style.css`, run `python stamp.py`. It updates the version stamps in `index.html`, so browsers fetch the new files instead of saved ones.
+
 ## Online rooms
 
 A small server in `server/` runs the rooms on [Cloudflare Workers](https://developers.cloudflare.com/durable-objects/). It shuffles, deals and checks every move, and sends each player only their own hand and what is face up on the table, so nobody can find other cards by inspecting the page. If a player drops out, a bot plays for them until they come back. An empty room is deleted after 10 minutes.

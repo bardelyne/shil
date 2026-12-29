@@ -335,6 +335,19 @@ test('3000 bot games finish with every card accounted for', () => {
 });
 
 for (const [n, s] of Object.entries(stats)) lines.push(`      ${n} players: ${Math.round(s.moves / s.games)} moves on average, longest ${s.max}`);
+// Every file the page loads must carry the stamp of its current contents.
+{
+  const read = async f => (await fetch(`../${f}`, { cache: 'no-store' })).arrayBuffer();
+  const html = new TextDecoder().decode(await read('index.html'));
+  const found = [...html.matchAll(/(style\.css|js\/\w+\.js)\?v=(\w+)/g)];
+  const old = [];
+  for (const [, file, v] of found) {
+    const hash = await crypto.subtle.digest('SHA-256', await read(file));
+    if ([...new Uint8Array(hash)].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 10) !== v) old.push(file);
+  }
+  test('index.html has fresh stamps (run python stamp.py)', () => { eq(old.join(), ''); eq(found.length, 12); });
+}
+
 lines.push('', failed ? `${failed} FAILED` : 'all passed');
 const out = document.getElementById('out');
 out.textContent = lines.join('\n');
