@@ -1,0 +1,136 @@
+import { FLIP, SHIL } from './engine.js';
+
+const T = {
+  en: {
+    tagline: 'Empty your cards. Whoever is left holding them is the Carrier.',
+    solo: 'Play against bots', online: 'Play with friends', rules: 'How to play',
+    yourName: 'Your name', players: 'Players', start: 'Start', back: 'Back',
+    create: 'Open a room', join: 'Join', code: 'Room code', orJoin: 'or join a friend',
+    room: 'Room', copy: 'Copy invite link', copied: 'Copied',
+    waiting: 'Waiting for the host to start', addBot: 'Add a bot', removeBot: 'Remove a bot',
+    needTwo: 'You need at least 2 players', connecting: 'Connecting…',
+    onlineNote: 'The room lives in the host’s browser, so the host has to keep this page open.',
+    noRoom: 'No room with that code. Check it and try again.', full: 'That room is full.',
+    netFail: 'Could not reach the online service. Check your connection and try again.',
+    lost: 'The host left, so this game is over.', reconnecting: 'Connection lost. Reconnecting…',
+    you: 'You', bot: 'bot', host: 'host', leave: 'Leave', leaveAsk: 'Leave this game?', stay: 'Stay',
+    swapTitle: 'Swap before the start',
+    swapHint: 'Tap a card in your hand, then a face-up card to trade them.',
+    ready: 'I’m ready', waitReady: 'Waiting for the others',
+    yourTurn: 'Your turn', turnOf: n => `${n}’s turn`,
+    play: n => (n > 1 ? `Play ${n} cards` : 'Play'), take: n => `Take the pile (${n})`,
+    pick: 'Pick a card', blindHint: 'Pick a face-down card and hope',
+    noFit: 'Nothing you have fits', targetHint: 'Who takes the pile?', targetOf: n => `${n} is choosing who takes the pile`,
+    anything: 'Anything', orMore: v => `${v} or more`, orLess: '5 or less',
+    stock: 'Stock', burned: 'Burned', cards: n => (n === 1 ? '1 card' : `${n} cards`),
+    out: 'Out', rank: n => `Out #${n}`, seconds: n => `${n}s`,
+    evStart: (n, v) => (v === null ? `First turn: ${n}` : `First turn: ${n} · lowest card: ${v}`),
+    evTake: (n, c) => `${n} took ${c} cards`, evBurn: 'Burned!', evFour: 'Four of a kind. Burned!',
+    evSkip: n => `Skipped: ${n}`, evReverse: 'Direction reversed', evFlip: 'Bottom to top',
+    evShil: (n, c) => `The pile goes to: ${n} (${c})`, evOut: n => `Out of cards: ${n}`,
+    evBlindBad: n => `Blind card doesn’t fit: ${n}`,
+    overLose: n => `${n} is the Carrier`, overLoseYou: 'You are the Carrier', overWin: 'You got away',
+    matchLose: n => `${n} is the Chief Carrier`, matchLoseYou: 'You are the Chief Carrier',
+    matchNote: 'Three rounds lost. That settles it.',
+    next: 'Next round', newMatch: 'New match', waitHost: 'Waiting for the host',
+    losses: 'Rounds lost', lang: 'العربية', sound: 'Sound', close: 'Close',
+    r1: 'The goal', r1t: 'Get rid of every card. The last player still holding cards loses the round, and is the Carrier. Lose three rounds and you lose the match.',
+    r2: 'The deal', r2t: 'Everyone gets 3 cards face down, 3 face up on top of them, and 3 in hand. Before the start you can trade cards between your hand and your face-up row.',
+    r3: 'Your turn', r3t: 'Play a card equal to or higher than the pile. Cards with the same number can go down together. Then draw back up to 3 while there is stock. The lowest number in hand starts, and play moves to the right.',
+    r4: 'Nothing fits?', r4t: 'You take the whole pile, and the next player starts a fresh one.',
+    r5: 'The last cards', r5t: 'With the stock and your hand gone, play your face-up cards. After those, pick face-down cards blind. If one doesn’t fit, it goes to your hand along with the pile.',
+    r6: 'Four of a kind', r6t: 'Four equal cards in a row burn the pile, no matter who played them. Whoever played the fourth goes again.',
+    r7: 'Special cards', r8: 'The deck', r8t: '64 cards: four copies of each of the 16 cards.',
+  },
+  ar: {
+    tagline: 'خلّص كروتك. وآخر واحد تبقى معه الكروت هو الشيّال.',
+    solo: 'العب ضد الكمبيوتر', online: 'العب مع أصحابك', rules: 'طريقة اللعب',
+    yourName: 'اسمك', players: 'عدد اللاعبين', start: 'ابدأ', back: 'رجوع',
+    create: 'افتح غرفة', join: 'ادخل', code: 'رمز الغرفة', orJoin: 'أو ادخل غرفة صاحبك',
+    room: 'الغرفة', copy: 'انسخ رابط الدعوة', copied: 'تم النسخ',
+    waiting: 'بانتظار صاحب الغرفة يبدأ', addBot: 'أضف كمبيوتر', removeBot: 'احذف كمبيوتر',
+    needTwo: 'تحتاج لاعبين على الأقل', connecting: 'جارٍ الاتصال…',
+    onlineNote: 'الغرفة تشتغل من متصفح صاحبها، فلازم يخلّي هذه الصفحة مفتوحة.',
+    noRoom: 'ما فيه غرفة بهذا الرمز. تأكد منه وحاول مرة ثانية.', full: 'الغرفة ممتلئة.',
+    netFail: 'تعذّر الاتصال بخدمة اللعب أونلاين. تأكد من الشبكة وحاول مرة ثانية.',
+    lost: 'صاحب الغرفة خرج، وانتهت اللعبة.', reconnecting: 'انقطع الاتصال. نحاول نرجع…',
+    you: 'أنت', bot: 'كمبيوتر', host: 'صاحب الغرفة', leave: 'خروج', leaveAsk: 'تخرج من اللعبة؟', stay: 'أكمل اللعب',
+    swapTitle: 'بدّل قبل البداية',
+    swapHint: 'اضغط كرتًا من يدك، ثم كرتًا مكشوفًا لتبديلهما.',
+    ready: 'جاهز', waitReady: 'بانتظار الباقين',
+    yourTurn: 'دورك', turnOf: n => `دور ${n}`,
+    play: n => (n > 1 ? `العب ${n} كروت` : 'العب'), take: n => `شيل الساحة (${n})`,
+    pick: 'اختر كرتًا', blindHint: 'اختر كرتًا مقلوبًا وأنت وحظك',
+    noFit: 'ما معك كرت مناسب', targetHint: 'مين يشيل الساحة؟', targetOf: n => `${n} يختار مين يشيل`,
+    anything: 'أي كرت', orMore: v => `${v} أو أعلى`, orLess: '5 أو أقل',
+    stock: 'السحب', burned: 'المحروق', cards: n => `الكروت: ${n}`,
+    out: 'خلّص', rank: n => `خلّص #${n}`, seconds: n => `${n}ث`,
+    evStart: (n, v) => (v === null ? `البداية: ${n}` : `البداية: ${n} · أصغر كرت: ${v}`),
+    evTake: (n, c) => `شال الساحة: ${n} (${c})`, evBurn: 'احترقت الساحة!', evFour: 'أربعة متشابهة. احترقت الساحة!',
+    evSkip: n => `تخطّي: ${n}`, evReverse: 'انعكس الاتجاه', evFlip: 'اللي تحت صار فوق',
+    evShil: (n, c) => `الساحة راحت على: ${n} (${c})`, evOut: n => `خلّص كروته: ${n}`,
+    evBlindBad: n => `كرت مقلوب ما يناسب: ${n}`,
+    overLose: n => `الشيّال: ${n}`, overLoseYou: 'أنت الشيّال', overWin: 'نجوت',
+    matchLose: n => `كبير الشيّالين: ${n}`, matchLoseYou: 'أنت كبير الشيّالين',
+    matchNote: 'ثلاث خسارات، وانحسم الأمر.',
+    next: 'الجولة التالية', newMatch: 'مباراة جديدة', waitHost: 'بانتظار صاحب الغرفة',
+    losses: 'الجولات الخاسرة', lang: 'English', sound: 'الصوت', close: 'إغلاق',
+    r1: 'الهدف', r1t: 'تخلّص من كل كروتك. آخر لاعب تبقى معه كروت يخسر الجولة ويصير الشيّال. ومن يخسر ثلاث جولات يخسر المباراة.',
+    r2: 'التوزيع', r2t: 'لكل لاعب 3 كروت مقلوبة، وفوقها 3 مكشوفة، و3 في يده. وقبل البداية تقدر تبدّل بين يدك وكروتك المكشوفة.',
+    r3: 'دورك', r3t: 'العب كرتًا يساوي رقم الساحة أو أعلى منه. والكروت المتشابهة تنلعب مع بعض. بعدها اسحب حتى يرجع في يدك 3 ما دام فيه سحب. يبدأ صاحب أصغر رقم في يده، ويمشي الدور لليمين.',
+    r4: 'ما معك كرت مناسب؟', r4t: 'تشيل الساحة كلها، واللي بعدك يبدأ ساحة جديدة.',
+    r5: 'آخر الكروت', r5t: 'إذا خلص السحب ويدك، العب المكشوفة. وبعدها اختر من المقلوبة على حظك، وإذا طلع الكرت ما يناسب، تاخذه مع الساحة كلها.',
+    r6: 'أربعة متشابهة', r6t: 'أربعة كروت متتالية بنفس الرقم تحرق الساحة، مهما كان من لعبها. وصاحب الرابع يلعب مرة ثانية.',
+    r7: 'الكروت المميزة', r8: 'الكروت', r8t: '64 كرتًا: أربع نسخ من كل كرت من الـ16.',
+  },
+};
+
+const CARDS = {
+  en: {
+    0: ['Zero', 'Goes on anything. The pile drops to 0, so any card can follow.'],
+    5: ['Or less', 'Goes on 5 or lower. The next player has to answer with 5 or less.'],
+    6: ['Skip', 'On a lower number, the next player loses their turn. Each extra 6 skips one more.'],
+    7: ['Reverse', 'On a lower number, play changes direction. With two players it is just a 7.'],
+    8: ['Burn', 'Goes on anything. The whole pile leaves the game and you play again.'],
+    9: ['See-through', 'Goes on anything. The next player answers the card under it. Alone on the pile it is a 9.'],
+    [SHIL]: ['Shil!', 'Pick a player to take the whole pile. Then this card leaves the game.'],
+    [FLIP]: ['Top-bottom', 'Goes on anything. The bottom card of the pile comes to the top.'],
+  },
+  ar: {
+    0: ['صفر', 'ينلعب فوق أي كرت. الساحة تصير 0، واللي بعدك يلعب أي شي.'],
+    5: ['أو أقل', 'ينلعب فوق 5 أو أصغر. واللي بعدك لازم يلعب 5 أو أقل.'],
+    6: ['تخطّي', 'فوق رقم أصغر، يروح الدور على اللي بعدك. وكل 6 زيادة تتخطى لاعبًا آخر.'],
+    7: ['عكس', 'فوق رقم أصغر، ينعكس اتجاه اللعب. وبين لاعبين اثنين هو 7 عادي.'],
+    8: ['حرق', 'ينلعب فوق أي كرت. الساحة كلها تطلع من اللعبة، وتلعب مرة ثانية.'],
+    9: ['شفاف', 'ينلعب فوق أي كرت. اللي بعدك يلعب على الكرت اللي تحته. ولو كان وحده فهو 9.'],
+    [SHIL]: ['شيل!', 'اختر لاعبًا يشيل الساحة كلها. وبعدها يطلع هذا الكرت من اللعبة.'],
+    [FLIP]: ['فوق تحت', 'ينلعب فوق أي كرت. آخر كرت تحت الساحة يصير فوق.'],
+  },
+};
+
+const read = k => { try { return localStorage.getItem(k); } catch { return null; } };
+const write = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
+export const store = { read, write };
+
+let lang = read('shil-lang') || ((navigator.language || '').startsWith('ar') ? 'ar' : 'en');
+
+export const getLang = () => lang;
+export function setLang(l) {
+  lang = l === 'ar' ? 'ar' : 'en';
+  write('shil-lang', lang);
+  document.documentElement.lang = lang;
+  document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+}
+export const t = (key, ...args) => {
+  const s = T[lang][key];
+  return typeof s === 'function' ? s(...args) : s;
+};
+export const cardInfo = v => CARDS[lang][v] || null;
+export const cardName = v => (CARDS[lang][v] ? CARDS[lang][v][0] : String(v));
+export const SPECIALS = [0, 5, 6, 7, 8, 9, SHIL, FLIP];
+
+const BOTS = {
+  en: ['Ghoul', 'Ember', 'Raven', 'Omen', 'Cinder', 'Shade'],
+  ar: ['غول', 'جمرة', 'غراب', 'شرارة', 'رماد', 'ظل'],
+};
+export const botNames = () => BOTS[lang];

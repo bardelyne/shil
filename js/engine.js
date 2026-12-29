@@ -1,0 +1,293 @@
+// Shil! rules engine. Pure logic: no DOM, no timers, no network.
+// A card is { id, v } where v is 0-13, FLIP or SHIL.
+
+export const FLIP = 14;
+export const SHIL = 15;
+export const MIN_PLAYERS = 2;
+export const MAX_PLAYERS = 6;
+export const LOSSES_TO_END = 3;
+
+// Four copies of each of the 16 cards. Six players need 54 for the deal.
+export const COPIES = 4;
+
+const ANYTIME = new Set([0, 8, 9, FLIP, SHIL]);
+
+export function buildDeck() {
+  const cards = [];
+  for (let v = 0; v <= SHIL; v++) {
+    for (let i = 0; i < COPIES; i++) cards.push({ id: cards.length, v });
+  }
+  return cards;
+}
+
+export function shuffle(cards, rnd = Math.random) {
+  for (let i = cards.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [cards[i], cards[j]] = [cards[j], cards[i]];
+  }
+  return cards;
+}
+
+// The number the next player has to answer, or null when the pile is empty.
+// See-through (9) and Flip cards show whatever lies beneath them.
+export function pileValue(pile) {
+  if (!pile.length) return null;
+  for (let i = pile.length - 1; i >= 0; i--) {
+    if (pile[i].v !== 9 && pile[i].v !== FLIP) return pile[i].v;
+  }
+  return pile.some(c => c.v === 9) ? 9 : 0;
+}
+
+export function fits(v, value) {
+  if (value === null || ANYTIME.has(v)) return true;
+  return value === 5 ? v <= 5 : v === 5 ? value < 5 : v >= value;
+}
+
+export function newRound(seats, rnd = Math.random) {
+  const stock = shuffle(buildDeck(), rnd);
+  const players = seats.map(() => ({
+    down: stock.splice(0, 3), up: stock.splice(0, 3), hand: stock.splice(0, 3),
+    ready: false, out: false,
+  }));
+  return { phase: 'swap', players, stock, pile: [], burned: 0, turn: -1, dir: 1, order: [], loser: -1 };
+}
+
+export const cardsLeft = p => p.hand.length + p.up.length + p.down.length;
+const active = s => s.players.filter(p => !p.out).length;
+
+export function zoneOf(p) {
+  return p.hand.length ? 'hand' : p.up.length ? 'up' : 'down';
+}
+
+// Seat reached after `steps` moves, counting only players who are still in.
+function step(s, from, steps) {
+  const n = s.players.length;
+  let i = from;
+  while (steps > 0) {
+    i = (i + s.dir + n) % n;
+    if (!s.players[i].out) steps--;
+  }
+  return i;
+}
+
+function refill(s, p) {
+  while (p.hand.length < 3 && s.stock.length) p.hand.push(s.stock.pop());
+}
+
+function firstPlayer(s, rnd) {
+  for (let v = 1; v <= 13; v++) {
+    const who = s.players.map((p, i) => (p.hand.some(c => c.v === v) ? i : -1)).filter(i => i >= 0);
+    if (who.length) return { p: who[Math.floor(rnd() * who.length)], v };
+  }
+  return { p: Math.floor(rnd() * s.players.length), v: null };
+}
+
+// Ends the move: retire the player if they are empty, then pass the turn.
+function finish(s, seat, ev, { again = false, steps = 1 } = {}) {
+  const p = s.players[seat];
+  if (!p.out && cardsLeft(p) === 0) {
+    p.out = true;
+    s.order.push(seat);
+    ev.push({ e: 'out', p: seat, rank: s.order.length });
+  }
+  if (active(s) <= 1) {
+    s.loser = s.players.findIndex(q => !q.out);
+    s.phase = 'over';
+    s.turn = -1;
+    ev.push({ e: 'over', p: s.loser });
+    return;
+  }
+  s.phase = 'play';
+  if (again && !p.out) return;
+  s.turn = step(s, seat, steps);
+}
+
+function burn(s, seat, ev, why) {
+  s.burned += s.pile.length;
+  ev.push({ e: 'burn', p: seat, why, n: s.pile.length });
+  s.pile = [];
+}
+
+// Cards have already left the player's zone; put them on the pile.
+function land(s, seat, cards, ev) {
+  const p = s.players[seat];
+  const v = cards[0].v;
+  const before = pileValue(s.pile);
+
+  if (v === SHIL) {
+    s.burned += cards.length;
+    refill(s, p);
+    if (!s.pile.length) return finish(s, seat, ev);
+    const others = s.players.map((q, i) => i).filter(i => i !== seat && !s.players[i].out);
+    if (others.length === 1) return dump(s, seat, others[0], ev);
+    s.phase = 'target';
+    return;
+  }
+
+  if (v === FLIP) {
+    for (const c of cards) {
+      s.pile.push(c);
+      if (s.pile.length > 1) s.pile.push(s.pile.shift());
+    }
+    ev.push({ e: 'flip', p: seat, card: s.pile[s.pile.length - 1] });
+    refill(s, p);
+    return finish(s, seat, ev);
+  }
+
+  s.pile.push(...cards);
+  refill(s, p);
+
+  if (v === 8) {
+    burn(s, seat, ev, 'burn');
+    return finish(s, seat, ev, { again: true });
+  }
+  const top = s.pile.slice(-4);
+  if (top.length === 4 && top.every(c => c.v === v)) {
+    burn(s, seat, ev, 'four');
+    return finish(s, seat, ev, { again: true });
+  }
+
+  // Skip and Reverse only work when they land on something lower.
+  const lower = before === null || before < v;
+  if (v === 6 && lower) {
+    const skipped = [];
+    for (let k = 1; k <= cards.length; k++) skipped.push(step(s, seat, k));
+    ev.push({ e: 'skip', p: seat, who: skipped });
+    // Count seats before retiring this player so the skip lands on the right people.
+    const out = cardsLeft(p) === 0;
+    let to = step(s, seat, cards.length + 1);
+    if (out && to === seat) to = step(s, seat, 1);
+    finish(s, seat, ev, { again: true });
+    if (s.phase === 'play') s.turn = to;
+    return;
+  }
+  if (v === 7 && lower && active(s) > 2 && cards.length % 2) {
+    s.dir = -s.dir;
+    ev.push({ e: 'reverse', p: seat, dir: s.dir });
+  }
+  finish(s, seat, ev);
+}
+
+function dump(s, seat, target, ev) {
+  const n = s.pile.length;
+  s.players[target].hand.push(...s.pile);
+  s.pile = [];
+  ev.push({ e: 'shil', p: seat, target, n });
+  finish(s, seat, ev);
+}
+
+function takePile(s, seat) {
+  const n = s.pile.length;
+  s.players[seat].hand.push(...s.pile);
+  s.pile = [];
+  return n;
+}
+
+export function canTake(s, seat) {
+  const p = s.players[seat];
+  const zone = zoneOf(p);
+  if (zone === 'down' || !s.pile.length) return false;
+  const value = pileValue(s.pile);
+  return !p[zone].some(c => fits(c.v, value));
+}
+
+// Applies one action for one seat. Returns a list of public events,
+// or null when the action is not allowed (the state is then unchanged).
+export function act(s, seat, a, rnd = Math.random) {
+  const p = s.players[seat];
+  if (!p || !a || typeof a !== 'object') return null;
+  const ev = [];
+
+  if (s.phase === 'swap') {
+    if (p.ready) return null;
+    if (a.t === 'swap') {
+      const h = p.hand.findIndex(c => c.id === a.hand);
+      const u = p.up.findIndex(c => c.id === a.up);
+      if (h < 0 || u < 0) return null;
+      [p.hand[h], p.up[u]] = [p.up[u], p.hand[h]];
+      return ev;
+    }
+    if (a.t !== 'ready') return null;
+    p.ready = true;
+    ev.push({ e: 'ready', p: seat });
+    if (s.players.every(q => q.ready)) {
+      const first = firstPlayer(s, rnd);
+      s.phase = 'play';
+      s.turn = first.p;
+      ev.push({ e: 'start', p: first.p, v: first.v });
+    }
+    return ev;
+  }
+
+  if (s.turn !== seat) return null;
+
+  if (s.phase === 'target') {
+    const t = a.target;
+    if (a.t !== 'target' || !Number.isInteger(t) || t === seat || !s.players[t] || s.players[t].out) return null;
+    dump(s, seat, t, ev);
+    return ev;
+  }
+  if (s.phase !== 'play') return null;
+
+  const zone = zoneOf(p);
+
+  if (a.t === 'play') {
+    if (zone === 'down' || !Array.isArray(a.ids) || !a.ids.length) return null;
+    const ids = new Set(a.ids);
+    const cards = p[zone].filter(c => ids.has(c.id));
+    if (cards.length !== a.ids.length || cards.some(c => c.v !== cards[0].v)) return null;
+    if (cards[0].v === SHIL && cards.length > 1) return null;
+    if (!fits(cards[0].v, pileValue(s.pile))) return null;
+    p[zone] = p[zone].filter(c => !ids.has(c.id));
+    ev.push({ e: 'play', p: seat, cards, zone });
+    land(s, seat, cards, ev);
+    return ev;
+  }
+
+  if (a.t === 'blind') {
+    if (zone !== 'down' || !Number.isInteger(a.i) || !p.down[a.i]) return null;
+    const [card] = p.down.splice(a.i, 1);
+    const ok = fits(card.v, pileValue(s.pile));
+    ev.push({ e: 'blind', p: seat, card, ok });
+    if (ok) {
+      ev.push({ e: 'play', p: seat, cards: [card], zone });
+      land(s, seat, [card], ev);
+    } else {
+      p.hand.push(card);
+      ev.push({ e: 'take', p: seat, n: takePile(s, seat) + 1 });
+      finish(s, seat, ev);
+    }
+    return ev;
+  }
+
+  if (a.t === 'take') {
+    if (!canTake(s, seat)) return null;
+    ev.push({ e: 'take', p: seat, n: takePile(s, seat) });
+    finish(s, seat, ev);
+    return ev;
+  }
+  return null;
+}
+
+// What one seat is allowed to know. This is all the screen, the bots and
+// online players ever receive.
+export function viewFor(s, seat) {
+  return {
+    you: seat,
+    phase: s.phase,
+    turn: s.turn,
+    dir: s.dir,
+    stock: s.stock.length,
+    burned: s.burned,
+    pileCount: s.pile.length,
+    pileTop: s.pile.slice(-4),
+    value: pileValue(s.pile),
+    order: s.order.slice(),
+    loser: s.loser,
+    hand: s.players[seat] ? s.players[seat].hand.slice() : [],
+    canTake: s.phase === 'play' && s.turn === seat && canTake(s, seat),
+    players: s.players.map(p => ({
+      handN: p.hand.length, up: p.up.slice(), downN: p.down.length, ready: p.ready, out: p.out,
+    })),
+  };
+}

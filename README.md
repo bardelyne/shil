@@ -1,0 +1,56 @@
+# Shil! شيل!
+
+**[Play it here](https://bardelyne.github.io/shil/)**
+
+A card game for 2 to 6 players that runs in the browser. Play against bots, or open a room and send your friends the link. In Arabic and English.
+
+![The table while a player is handed the whole pile](docs/table.jpg)
+
+Empty your cards. Whoever is left holding them is the Carrier (الشيّال). Lose three rounds and you lose the match.
+
+## How to play
+
+- Everyone gets 3 cards face down, 3 face up on top of them, and 3 in hand. You can trade between your hand and your face-up cards before the start.
+- Play a card equal to or higher than the pile. Cards with the same number can go down together. Draw back up to 3 while there is stock.
+- If nothing fits, you take the whole pile.
+- After your hand, play your face-up cards, then your face-down cards blind.
+- Four equal cards in a row burn the pile, and whoever played the fourth goes again.
+
+| Card | | What it does |
+| --- | --- | --- |
+| 0 | صفر | Goes on anything. The pile drops to 0. |
+| 5 | أو أقل | The next player must answer with 5 or less. |
+| 6 | تخطّي | On a lower number, skips the next player. Each extra 6 skips one more. |
+| 7 | عكس | On a lower number, reverses direction. Just a 7 with two players. |
+| 8 | حرق | Goes on anything. Burns the pile and you play again. |
+| 9 | شفاف | Goes on anything. The next player answers the card under it. |
+| Shil! | شيل! | Pick a player to take the whole pile. |
+| Top-bottom | فوق تحت | Goes on anything. The bottom card of the pile comes to the top. |
+
+The deck has 64 cards: four copies of each of the 16 cards.
+
+## Run it
+
+There is nothing to install or build. Serve the folder with any web server:
+
+```
+python -m http.server 8000
+```
+
+Then open http://localhost:8000. The tests are at http://localhost:8000/tests/.
+
+## Online rooms
+
+The room runs in the host's browser, so the host has to keep the page open. Players connect directly to each other over WebRTC, which means they can see each other's IP address. [PeerJS](https://peerjs.com) and its free public server introduce them. If a player drops out, a bot plays for them until they come back. The host's browser deals the cards, so play with people you trust.
+
+## Code
+
+- `js/engine.js`: the rules, with no screen or network code
+- `js/bot.js`: computer players, which see only what a player in their seat would see
+- `js/host.js`: runs a match for solo games and online rooms
+- `js/net.js`: online rooms
+- `js/ui.js`, `js/fx.js`: the table, the animations and the fire
+
+## Credits
+
+Inspired by the card game [Wjh Alnhs (وجه النحس)](https://wjhalnhs.com/). This is an unofficial fan project and is not connected to its makers. The name, art, text and code here are its own. The art was made with Gemini.

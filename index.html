@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Shil! شيل!</title>
+<meta name="description" content="Shil! (شيل!) is a free browser card game for 2 to 6 players, solo or with friends.">
+<meta name="theme-color" content="#0b0d11">
+<meta property="og:title" content="Shil! شيل!">
+<meta property="og:description" content="Empty your cards. Whoever is left holding them is the Carrier.">
+<meta property="og:image" content="assets/cover.webp">
+<link rel="icon" href="assets/icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+Bhaijaan+2:wght@600;800&family=Readex+Pro:wght@400;600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="fx" aria-hidden="true"></canvas>
+<h1 class="sr">Shil! شيل!</h1>
+
+<main id="home" class="screen">
+  <img class="cover" src="assets/cover.webp" width="864" height="1152" alt="شيل! two dark hands around a burning ring of cards">
+  <div class="menu">
+    <p class="tagline" data-t="tagline"></p>
+    <label class="field"><span data-t="yourName"></span><input id="name" maxlength="14" autocomplete="nickname"></label>
+
+    <section class="block">
+      <div class="field"><span data-t="players"></span><div class="counts" id="counts" role="group"></div></div>
+      <button class="btn hot" id="solo" data-t="solo"></button>
+    </section>
+
+    <section class="block">
+      <button class="btn" id="create" data-t="create"></button>
+      <form class="join" id="joinForm">
+        <label class="field"><span data-t="orJoin"></span><input id="code" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" dir="ltr"></label>
+        <button class="btn" data-t="join"></button>
+      </form>
+      <p class="note" id="netMsg" role="status"></p>
+    </section>
+
+    <div class="links">
+      <button class="link" data-open="rules" data-t="rules"></button>
+      <button class="link" data-lang data-t="lang"></button>
+    </div>
+  </div>
+</main>
+
+<main id="lobby" class="screen" hidden>
+  <div class="panel">
+    <h2 data-t="room"></h2>
+    <p class="code" id="roomCode" dir="ltr"></p>
+    <button class="btn" id="copy" data-t="copy"></button>
+    <ol class="people" id="people"></ol>
+    <div class="row" id="hostTools">
+      <button class="btn" id="botPlus" data-t="addBot"></button>
+      <button class="btn" id="botMinus" data-t="removeBot"></button>
+    </div>
+    <button class="btn hot" id="startRoom" data-t="start"></button>
+    <p class="note" id="lobbyMsg"></p>
+    <button class="link" id="lobbyBack" data-t="back"></button>
+  </div>
+</main>
+
+<main id="game" class="screen" hidden>
+  <div class="frame" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+  <div class="table" id="table">
+  <header class="bar">
+    <button class="link" id="leave" data-t="leave"></button>
+    <p id="status" role="status"></p>
+    <div>
+      <button class="link" id="mute" aria-pressed="false" data-t="sound"></button>
+      <button class="link" data-open="rules" aria-label="?">?</button>
+    </div>
+  </header>
+  <div class="opps" id="opps" dir="ltr"></div>
+  <div class="center" dir="ltr">
+    <div class="side" id="stock"></div>
+    <div class="ring" id="ring">
+      <div class="wheel" id="wheel" aria-hidden="true">
+        <img class="outer" src="assets/ring-outer.webp" alt="">
+        <img class="inner" src="assets/ring-inner.webp" alt="">
+        <svg class="arrows" viewBox="-100 -100 200 200"><path id="chev" d="M-4-6 4 0-4 6-1 0z" transform="translate(0 -62)"/><use href="#chev" transform="rotate(120)"/><use href="#chev" transform="rotate(240)"/></svg>
+      </div>
+      <div class="pile" id="pile"></div>
+      <p class="need" id="need"></p>
+    </div>
+    <div class="side" id="burned"></div>
+    <p class="banner" id="banner" aria-live="polite"></p>
+  </div>
+  <div class="mine" id="mine" dir="ltr">
+    <div class="slots" id="slots"></div>
+    <div class="hand" id="hand"></div>
+  </div>
+  <footer class="acts" id="acts"></footer>
+  </div>
+</main>
+
+<dialog id="rules">
+  <div class="sheet">
+    <h2 data-t="rules"></h2>
+    <div id="rulesBody"></div>
+    <button class="btn hot" data-close data-t="close"></button>
+  </div>
+</dialog>
+
+<dialog id="result">
+  <div class="sheet small">
+    <img id="resultArt" alt="" width="326" height="442">
+    <h2 id="resultTitle"></h2>
+    <p id="resultNote"></p>
+    <ol class="people" id="scores"></ol>
+    <button class="btn hot" id="next"></button>
+    <p class="note" id="nextWait" data-t="waitHost"></p>
+    <button class="link" id="resultLeave" data-t="leave"></button>
+  </div>
+</dialog>
+
+<dialog id="confirm">
+  <div class="sheet small">
+    <h2 data-t="leaveAsk"></h2>
+    <div class="row">
+      <button class="btn" id="leaveYes" data-t="leave"></button>
+      <button class="btn hot" data-close data-t="stay"></button>
+    </div>
+  </div>
+</dialog>
+
+<script type="module" src="js/ui.js"></script>
+</body>
+</html>

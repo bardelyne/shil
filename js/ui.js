@@ -1,0 +1,794 @@
+import { FLIP, SHIL, MIN_PLAYERS, MAX_PLAYERS, LOSSES_TO_END, fits } from './engine.js';
+import { Match } from './host.js';
+import { HostRoom, GuestRoom, cleanCode, cleanName } from './net.js';
+import { t, setLang, getLang, cardInfo, cardName, SPECIALS, store, botNames } from './i18n.js';
+import { sound, soundOn, toggleSound } from './sound.js';
+import { center, burst, wave, fire, smoke, implode, wisps, trail } from './fx.js';
+
+const $ = id => document.getElementById(id);
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const FILE = { [FLIP]: 'flip', [SHIL]: 'shil' };
+const art = v => `assets/cards/${FILE[v] ?? v}.webp`;
+const BACK = 'assets/cards/back.webp';
+const SHORT = { [FLIP]: '⇅', [SHIL]: '!' };
+
+function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  return n;
+}
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+// ---------- state ----------
+let solo = null;         // Match when playing bots
+let room = null;         // HostRoom or GuestRoom when online
+let view = null;         // what this seat can see
+let picked = [];         // selected card ids
+let swapPick = null;     // hand card waiting to be traded
+let soloPlayers = Math.min(MAX_PLAYERS, Math.max(MIN_PLAYERS, Number(store.read('shil-players')) || 4));
+let bannerTimer, resultTimer, clockTimer, turnEnds = 0;
+
+const nameOf = i => (i === view.you ? t('you') : view.players[i].name);
+const send = a => (solo ? solo.act(0, a) : room?.act(a));
+
+// ---------- screens ----------
+function show(id) {
+  for (const s of document.querySelectorAll('.screen')) s.hidden = s.id !== id;
+}
+
+function applyText() {
+  document.querySelectorAll('[data-t]').forEach(n => { n.textContent = t(n.dataset.t); });
+  document.querySelectorAll('[data-lang]').forEach(n => { n.lang = getLang() === 'ar' ? 'en' : 'ar'; });
+  $('code').placeholder = 'ABCDE';
+  renderCounts();
+  renderRules();
+  if (view) render();
+}
+
+function renderCounts() {
+  $('counts').replaceChildren(...Array.from({ length: MAX_PLAYERS - MIN_PLAYERS + 1 }, (_, i) => {
+    const n = i + MIN_PLAYERS;
+    const b = el('button', 'count', n);
+    b.type = 'button';
+    b.setAttribute('aria-pressed', n === soloPlayers);
+    b.onclick = () => { soloPlayers = n; store.write('shil-players', n); renderCounts(); };
+    return b;
+  }));
+}
+
+function renderRules() {
+  const body = $('rulesBody');
+  body.replaceChildren();
+  for (const k of ['r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'r8']) {
+    body.append(el('h3', '', t(k)), el('p', '', t(k + 't')));
+  }
+  const list = el('ul', 'specials');
+  for (const v of SPECIALS) {
+    const [name, text] = cardInfo(v);
+    const li = el('li');
+    const img = el('img');
+    img.src = art(v); img.alt = ''; img.loading = 'lazy'; img.width = 326; img.height = 442;
+    const d = el('div');
+    d.append(el('strong', '', v <= 13 ? `${v} · ${name}` : name), el('p', '', text));
+    li.append(img, d);
+    list.append(li);
+  }
+  body.append(el('h3', '', t('r7')), list);
+}
+
+const myName = () => {
+  const n = cleanName($('name').value);
+  store.write('shil-name', n);
+  return n;
+};
+
+// ---------- solo ----------
+function startSolo() {
+  solo?.stop();
+  myName();
+  const names = botNames().slice(0, soloPlayers - 1);
+  const seats = [{ name: t('you'), kind: 'me' }, ...names.map(name => ({ name, kind: 'bot' }))];
+  resetTable();
+  show('game');
+  solo = new Match(seats, (_, v, ev) => onView(v, ev));
+}
+
+function resetTable() {
+  view = null; picked = []; swapPick = null;
+  clearTimeout(resultTimer);
+  $('banner').textContent = '';
+  if ($('result').open) $('result').close();
+}
+
+// ---------- online ----------
+const roomEvents = {
+  lobby(list, you) {
+    show('lobby');
+    $('people').replaceChildren(...list.map((p, i) => {
+      const li = el('li');
+      const n = el('span', 'who', p.name); n.dir = 'auto';
+      li.append(n, el('span', 'tag', i === you ? t('you') : p.kind === 'host' ? t('host') : p.kind === 'bot' ? t('bot') : ''));
+      return li;
+    }));
+    const host = you === 0;
+    $('hostTools').hidden = !host;
+    $('startRoom').hidden = !host;
+    $('startRoom').disabled = list.length < MIN_PLAYERS;
+    $('botPlus').disabled = list.length >= MAX_PLAYERS;
+    $('botMinus').disabled = !list.some(p => p.kind === 'bot');
+    $('lobbyMsg').textContent = !host ? t('waiting') : list.length < MIN_PLAYERS ? t('needTwo') : t('onlineNote');
+  },
+  view(v, ev) { show('game'); onView(v, ev || []); },
+  status(s) { $('status').textContent = s ? t(s) : ''; if (!s && view) render(); },
+  lost() { quit(); $('netMsg').textContent = t('lost'); },
+};
+
+async function goOnline(open) {
+  const msg = $('netMsg');
+  const buttons = [$('create'), $('solo'), ...$('joinForm').querySelectorAll('button')];
+  msg.textContent = t('connecting');
+  buttons.forEach(b => { b.disabled = true; });
+  try {
+    resetTable();
+    room = await open();
+    $('roomCode').textContent = room.code;
+    msg.textContent = '';
+  } catch (e) {
+    room = null;
+    msg.textContent = t(['noRoom', 'full'].includes(e.message) ? e.message : 'netFail');
+  }
+  buttons.forEach(b => { b.disabled = false; });
+}
+
+function quit() {
+  solo?.stop(); solo = null;
+  room?.leave(); room = null;
+  resetTable();
+  clearInterval(clockTimer);
+  $('status').textContent = '';
+  if ($('confirm').open) $('confirm').close();
+  if (location.search) history.replaceState(null, '', location.pathname);
+  show('home');
+}
+
+// ---------- incoming updates ----------
+function onView(v, events) {
+  const before = view;
+  const from = snapshot(events, v);
+  view = v;
+  if (events.some(e => e.e === 'deal')) resetForDeal();
+  const mine = [...v.hand, ...v.players[v.you].up].map(c => c.id);
+  picked = picked.filter(id => mine.includes(id));
+  if (!v.hand.some(c => c.id === swapPick)) swapPick = null;
+  turnEnds = v.timeLeft ? Date.now() + v.timeLeft : 0;
+  render();
+  play(events, from, before);
+  if (v.phase === 'play' && v.turn === v.you && (!before || before.turn !== v.you)) setTimeout(() => sound('turn'), 350);
+  if (v.phase === 'over' && !$('result').open) {
+    clearTimeout(resultTimer);
+    resultTimer = setTimeout(showResult, events.length ? 2300 : 0);
+  }
+}
+
+function resetForDeal() {
+  picked = []; swapPick = null;
+  clearTimeout(resultTimer);
+  if ($('result').open) $('result').close();
+}
+
+// ---------- drawing the table ----------
+function cardFace(c, tag = 'button') {
+  const b = el(tag, 'card');
+  b.style.backgroundImage = `url(${art(c.v)})`;
+  b.dataset.id = c.id;
+  b.setAttribute('aria-label', cardInfo(c.v) && c.v <= 13 ? `${c.v} ${cardName(c.v)}` : cardName(c.v));
+  if (tag !== 'button') b.setAttribute('role', 'img');
+  return b;
+}
+function cardBack(tag = 'div') {
+  const b = el(tag, 'card back');
+  b.style.backgroundImage = `url(${BACK})`;
+  return b;
+}
+
+const myTurn = () => view.turn === view.you;
+const zone = () => (view.hand.length ? 'hand' : view.players[view.you].up.length ? 'up' : 'down');
+
+function render() {
+  const me = view.players[view.you];
+  $('game').dataset.phase = view.phase;
+  $('game').classList.toggle('my-turn', myTurn());
+  $('ring').classList.toggle('ccw', view.dir === 1);
+  renderOpponents();
+  renderCenter();
+  renderSlots(me);
+  renderHand(me);
+  renderActs(me);
+  tick();
+}
+
+function pips(n) {
+  const s = el('span', 'pips');
+  s.setAttribute('aria-label', `${t('losses')}: ${n}`);
+  for (let i = 0; i < LOSSES_TO_END; i++) s.append(el('i', i < n ? 'on' : ''));
+  return s;
+}
+
+function renderOpponents() {
+  const n = view.players.length;
+  const box = $('opps');
+  box.style.setProperty('--n', n - 1);
+  const targeting = view.phase === 'target' && myTurn();
+  const seats = [];
+  // The next player sits on your right, so seats are laid out right to left.
+  for (let k = n - 1; k >= 1; k--) {
+    const i = (view.you + k) % n;
+    const p = view.players[i];
+    const can = targeting && !p.out;
+    const s = el(can ? 'button' : 'div', 'seat');
+    s.dataset.seat = i;
+    if (can) { s.classList.add('target'); s.onclick = () => send({ t: 'target', target: i }); }
+    if (view.turn === i) s.classList.add('turn');
+    if (p.out) s.classList.add('gone');
+    const head = el('div', 'seat-head');
+    const nm = el('span', 'who', p.name); nm.dir = 'auto';
+    head.append(nm, pips(p.losses));
+    s.append(head);
+    if (p.out) s.append(el('span', 'tag', t('rank', view.order.indexOf(i) + 1)));
+    else {
+      const row = el('div', 'minis');
+      for (let c = 0; c < 3; c++) {
+        const up = p.up[c];
+        const m = el('span', 'mini' + (up ? '' : p.downN > c ? ' back' : ' none'));
+        if (up) {
+          m.style.backgroundImage = `url(${art(up.v)})`;
+          m.append(el('b', '', SHORT[up.v] ?? up.v));
+          m.title = cardName(up.v);
+        } else if (p.downN > c) m.style.backgroundImage = `url(${BACK})`;
+        row.append(m);
+      }
+      const h = el('span', 'in-hand', p.handN);
+      h.setAttribute('aria-label', t('cards', p.handN));
+      s.append(row, h);
+      if (view.phase === 'swap' && p.ready) s.classList.add('ready');
+    }
+    seats.push(s);
+  }
+  box.replaceChildren(...seats);
+}
+
+function stack(n, label) {
+  const d = el('div', 'stack');
+  if (n) d.append(cardBack());
+  d.append(el('b', '', n), el('span', '', label));
+  if (!n) d.classList.add('empty');
+  return d;
+}
+
+function renderCenter() {
+  $('stock').replaceChildren(stack(view.stock, t('stock')));
+  $('burned').replaceChildren(stack(view.burned, t('burned')));
+  $('burned').classList.add('ash');
+  const tilt = id => ((id * 37) % 17) - 8;
+  $('pile').replaceChildren(...view.pileTop.map(c => {
+    const d = cardFace(c, 'div');
+    d.style.setProperty('--tilt', tilt(c.id) + 'deg');
+    return d;
+  }));
+  const need = $('need');
+  need.dir = 'auto';
+  if (view.phase === 'swap' || view.phase === 'over') need.textContent = '';
+  else {
+    const v = view.value;
+    need.textContent = v === null || v === 0 ? t('anything') : v === 5 ? t('orLess') : t('orMore', v);
+    if (view.pileCount) need.textContent += ` · ${t('cards', view.pileCount)}`;
+  }
+}
+
+function renderSlots(me) {
+  const z = zone();
+  const box = $('slots');
+  box.classList.toggle('big', view.phase === 'swap' || z !== 'hand');
+  const slots = [];
+  for (let c = 0; c < 3; c++) {
+    const s = el('div', 'slot');
+    const up = me.up[c];
+    if (up) {
+      if (me.downN > c) s.append(cardBack());
+      const b = cardFace(up);
+      if (view.phase === 'swap' && !me.ready) {
+        b.classList.toggle('hint', swapPick !== null);
+        b.onclick = () => {
+          if (swapPick === null) return say(t('swapHint'));
+          const hand = swapPick; swapPick = null;
+          send({ t: 'swap', hand, up: up.id });
+          sound('play');
+        };
+      } else setupPick(b, up, z === 'up');
+      s.append(b);
+    } else if (me.downN > c) {
+      const live = z === 'down' && myTurn() && view.phase === 'play';
+      const b = cardBack(live ? 'button' : 'div');
+      if (live) {
+        b.classList.add('hint');
+        b.setAttribute('aria-label', t('blindHint'));
+        b.onclick = () => send({ t: 'blind', i: c });
+      }
+      s.append(b);
+    }
+    slots.push(s);
+  }
+  box.replaceChildren(...slots);
+}
+
+const order = v => (v === SHIL ? 99 : v === FLIP ? 98 : v);
+
+function renderHand(me) {
+  const box = $('hand');
+  const cards = view.hand.slice().sort((a, b) => order(a.v) - order(b.v) || a.id - b.id);
+  box.style.setProperty('--count', cards.length);
+  box.replaceChildren(...cards.map(c => {
+    const b = cardFace(c);
+    if (view.phase === 'swap' && !me.ready) {
+      b.classList.toggle('picked', swapPick === c.id);
+      b.setAttribute('aria-pressed', swapPick === c.id);
+      b.onclick = () => { swapPick = swapPick === c.id ? null : c.id; render(); };
+    } else setupPick(b, c, true);
+    return b;
+  }));
+}
+
+function setupPick(b, c, inZone) {
+  const live = inZone && myTurn() && view.phase === 'play';
+  const ok = live && fits(c.v, view.value);
+  b.classList.toggle('dim', live && !ok);
+  b.classList.toggle('picked', picked.includes(c.id));
+  b.setAttribute('aria-pressed', picked.includes(c.id));
+  b.onclick = () => pick(c, ok);
+  b.ondblclick = () => { if (ok) { if (!picked.includes(c.id)) picked = [c.id]; playPicked(); } };
+}
+
+function pick(c, ok) {
+  const info = cardInfo(c.v);
+  if (!ok) { if (info) say(`${info[0]}: ${info[1]}`, 3500); return; }
+  const all = [...view.hand, ...view.players[view.you].up];
+  const first = all.find(x => x.id === picked[0]);
+  if (picked.includes(c.id)) picked = picked.filter(id => id !== c.id);
+  else if (first && first.v === c.v && c.v !== SHIL) picked.push(c.id);
+  else picked = [c.id];
+  render();
+}
+
+function playPicked() {
+  if (!picked.length) return;
+  const ids = picked;
+  send({ t: 'play', ids });
+}
+
+function renderActs(me) {
+  const box = $('acts');
+  const hint = el('p', 'hint');
+  const out = [hint];
+  const button = (label, fn, cls = 'hot') => { const b = el('button', 'btn ' + cls, label); b.onclick = fn; out.push(b); return b; };
+
+  if (view.phase === 'swap') {
+    hint.textContent = me.ready ? t('waitReady') : t('swapHint');
+    if (!me.ready) button(t('ready'), () => send({ t: 'ready' }));
+  } else if (view.phase === 'over') {
+    hint.textContent = '';
+  } else if (!myTurn()) {
+    const n = view.players[view.turn].name;
+    const now = view.phase === 'target' ? t('targetOf', n) : t('turnOf', n);
+    hint.textContent = me.out ? `${t('overWin')} · ${now}` : now;
+  } else if (view.phase === 'target') {
+    hint.textContent = t('targetHint');
+    hint.classList.add('strong');
+  } else if (zone() === 'down') {
+    hint.textContent = t('blindHint');
+    hint.classList.add('strong');
+  } else if (view.canTake) {
+    hint.textContent = t('noFit');
+    button(t('take', view.pileCount), () => send({ t: 'take' }));
+  } else {
+    const card = [...view.hand, ...me.up].find(c => c.id === picked[0]);
+    const info = card && cardInfo(card.v);
+    hint.textContent = info ? info[1] : card ? '' : `${t('yourTurn')} · ${t('pick')}`;
+    button(t('play', picked.length), playPicked).disabled = !picked.length;
+  }
+  box.replaceChildren(...out);
+}
+
+function tick() {
+  clearInterval(clockTimer);
+  const draw = () => {
+    if (room?.retrying) return;
+    const left = Math.ceil((turnEnds - Date.now()) / 1000);
+    $('status').textContent = turnEnds && left <= 20 && left >= 0 ? t('seconds', left) : '';
+  };
+  draw();
+  if (turnEnds) clockTimer = setInterval(draw, 500);
+}
+
+// ---------- events: messages, sounds, motion ----------
+function say(text, ms = 2600) {
+  const b = $('banner');
+  b.textContent = text; b.dir = 'auto';
+  b.classList.remove('in'); void b.offsetWidth; b.classList.add('in');
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(() => { b.textContent = ''; }, ms);
+}
+
+// The name of a special card, lit up like the title on the cover.
+function callout(text, tone = '') {
+  const c = el('div', 'callout ' + tone, text);
+  c.dir = 'auto';
+  const at = center(pileBox());
+  c.style.left = at.x + 'px';
+  c.style.top = at.y + 'px';
+  c.style.setProperty('--size', pileBox().height + 'px');
+  document.body.append(c);
+  setTimeout(() => c.remove(), 1500);
+}
+
+const rect = n => n?.getBoundingClientRect();
+const seatNode = i => (i === view.you ? $('hand') : $('opps').querySelector(`[data-seat="${i}"]`));
+const seatRect = i => rect(seatNode(i));
+const still = () => calm.matches || document.hidden;
+
+// Where the cards of a play came from, measured before the table is redrawn.
+function snapshot(events, next) {
+  const from = {};
+  if (!view || still()) return from;
+  for (const e of events) {
+    if (e.e !== 'play') continue;
+    for (const c of e.cards) {
+      from[c.id] = (e.p === next.you && rect($('mine').querySelector(`[data-id="${c.id}"]`))) || seatRect(e.p);
+    }
+  }
+  return from;
+}
+
+// Flies a card in from another spot along an arc, turning as it goes.
+function flyIn(node, a, { ms = 430, delay = 0, flip = false, spin = 0 } = {}) {
+  const b = rect(node);
+  if (!a || !b?.width) return null;
+  const now = center(b), src = center(a);
+  const dx = src.x - now.x, dy = src.y - now.y;
+  const s = Math.min(1.15, Math.max(0.35, a.height / b.height));
+  const rest = getComputedStyle(node).transform;
+  const end = rest === 'none' ? '' : rest;
+  const lift = Math.min(90, Math.hypot(dx, dy) * 0.22);
+  const turn = flip ? 180 : 0;
+  const anim = node.animate([
+    { transform: `perspective(900px) translate(${dx}px,${dy}px) scale(${s}) rotateY(${turn}deg) rotate(${spin}deg)`, offset: 0 },
+    { transform: `perspective(900px) translate(${dx * 0.42}px,${dy * 0.42 - lift}px) scale(${(s + 1.25) / 2}) rotateY(${turn * 0.45}deg) rotate(${spin * 0.4}deg)`, offset: 0.55 },
+    { transform: `perspective(900px) translate(0,0) scale(1) rotateY(0deg) rotate(0deg) ${end}`, offset: 1 },
+  ], { duration: ms, delay, easing: 'cubic-bezier(.35,.1,.3,1)', fill: 'backwards' });
+  // Show the back until the card has turned past its edge.
+  if (flip) {
+    const back = `url(${BACK})`, face = getComputedStyle(node).backgroundImage;
+    node.animate([{ backgroundImage: back, offset: 0 }, { backgroundImage: back, offset: 0.5 }, { backgroundImage: face, offset: 0.5 }, { backgroundImage: face, offset: 1 }],
+      { duration: ms, delay, fill: 'backwards' });
+  }
+  return anim;
+}
+
+function ghost(src, box, i = 0) {
+  const n = el('div', 'ghost');
+  n.style.cssText = `background-image:url(${src});left:${box.left}px;top:${box.top}px;width:${box.width}px;height:${box.height}px;--tilt:${(i * 23) % 19 - 9}deg`;
+  document.body.append(n);
+  return n;
+}
+
+function pileBox() {
+  const p = $('pile');
+  const r = rect(p);
+  return { left: r.left, top: r.top, width: r.width, height: r.height };
+}
+
+function quake(node, hard = false) {
+  node?.animate(
+    [0, 1, -0.8, 0.6, -0.4, 0.2, 0].map((k, i) => ({ transform: `translate(${k * (hard ? 11 : 5)}px,${(i % 2 ? -k : k) * (hard ? 7 : 3)}px)` })),
+    { duration: hard ? 480 : 300, easing: 'ease-out' });
+}
+
+function blaze(ms = 1300) {
+  const r = $('ring');
+  r.classList.add('blaze');
+  clearTimeout(blaze.t);
+  blaze.t = setTimeout(() => r.classList.remove('blaze'), ms);
+}
+
+// A played card arrives: sparks and a ripple through the circle.
+async function landed(anim, v) {
+  if (!anim) return;
+  await anim.finished.catch(() => {});
+  if (still()) return;
+  const at = center(pileBox());
+  const size = pileBox().width;
+  if (v === 9) { wisps(at, size * 0.75); wave(at, size * 1.9, '#86ded7'); }
+  else if (v === 0) { implode(at, size * 2.2); wave(at, 10, '#cfc7c3', size * 2); }
+  else { burst(at, v >= 10 && v <= 13 ? 26 : 14, 'ember', 170 + size); wave(at, size * 1.4); }
+  $('pile').animate([{ transform: 'scale(1.09)' }, { transform: 'scale(1)' }], { duration: 220, easing: 'ease-out' });
+}
+
+async function burnUp(cards, from, four) {
+  const box = pileBox();
+  const ghosts = cards.map((c, i) => ghost(art(c.v), box, i));
+  const anims = ghosts.map((n, i) => { trail(n, 420); return flyIn(n, from[cards[i].id], { delay: i * 70, spin: -14 }); });
+  await Promise.all(anims.filter(Boolean).map(a => a.finished.catch(() => {})));
+  blaze(1700);
+  sound('burn');
+  callout(four ? '×4' : cardName(8));
+  wave(center(box), box.width * 2.2, '#ff8a4c');
+  burst(center(box), 46, 'ember', 420);
+  fire(box, 1.15, 1.2);
+  quake($('table'), true);
+  await wait(180);
+  ghosts.forEach(n => n.classList.add('burning'));
+  await wait(1150);
+  ghosts.forEach(n => n.remove());
+}
+
+// The shadow hand from the cover sweeps the pile over to one player.
+async function sweep(n, to, { hand = false, delay = 0 } = {}) {
+  const box = pileBox();
+  const at = center(box);
+  const target = seatRect(to);
+  if (!target) return;
+  const goal = to === view.you ? { x: target.left + target.width / 2, y: target.top + target.height * 0.6 } : center(target);
+  const dx = goal.x - at.x, dy = goal.y - at.y;
+  const stackOf = Array.from({ length: Math.min(n, 8) }, (_, i) => ghost(BACK, box, i));
+  if (delay) await wait(delay);
+  const ms = hand ? 760 : 520;
+
+  if (hand) {
+    const far = Math.hypot(dx, dy) || 1;
+    const ux = dx / far, uy = dy / far;
+    const size = Math.max(220, box.width * 3);
+    const h = el('img', 'reach');
+    h.src = 'assets/hand.webp'; h.alt = '';
+    // The painted hand reaches down and to the left; turn it towards the target.
+    const mirror = dx > 0 ? -1 : 1;
+    const rest = Math.atan2(0.62, -0.78 * mirror);
+    let angle = Math.atan2(uy, ux) - rest;
+    angle = Math.atan2(Math.sin(angle), Math.cos(angle)) * (180 / Math.PI);
+    h.style.cssText = `width:${size}px;left:${at.x - size / 2}px;top:${at.y - size * 0.38}px`;
+    document.body.append(h);
+    const pose = (k, s = 1) => `translate(${ux * k}px,${uy * k}px) rotate(${angle}deg) scale(${mirror * s},${s})`;
+    h.animate([
+      { transform: pose(-size * 1.15, 1.15), opacity: 0 },
+      { transform: pose(-size * 0.42), opacity: 1, offset: 0.36 },
+      { transform: pose(-size * 0.5), opacity: 1, offset: 0.48, easing: 'cubic-bezier(.6,0,.3,1)' },
+      { transform: pose(far - size * 0.42), opacity: 1, offset: 0.82 },
+      { transform: pose(far - size * 0.7), opacity: 0 },
+    ], { duration: 1500, fill: 'both', easing: 'ease-out' }).finished.then(() => h.remove());
+    await wait(720);
+  }
+
+  await Promise.all(stackOf.map((c, i) => {
+    trail(c, ms);
+    return c.animate([
+      { transform: 'none', opacity: 1 },
+      { transform: `translate(${dx * 0.5}px,${dy * 0.5 - (hand ? 0 : 34)}px) rotate(${(i - 3) * 9}deg) scale(.85)`, offset: 0.5 },
+      { transform: `translate(${dx}px,${dy}px) rotate(${(i - 3) * 16}deg) scale(.42)`, opacity: 0.5 },
+    ], { duration: ms, delay: i * (hand ? 14 : 42), easing: 'cubic-bezier(.5,0,.35,1)', fill: 'both' }).finished;
+  }));
+  stackOf.forEach(c => c.remove());
+  if (still() || !view) return;
+  smoke({ left: goal.x - 50, top: goal.y - 30, width: 100, height: 60 }, hand ? 9 : 5);
+  burst(goal, hand ? 40 : 16, 'ember', hand ? 320 : 170);
+  if (hand) wave(goal, 190);
+  quake(seatNode(to), hand);
+}
+
+function dealOut() {
+  const n = view.players.length;
+  const stock = rect($('stock'));
+  const order = Array.from({ length: n }, (_, k) => (view.you + k) % n);
+  let k = 0;
+  for (let round = 0; round < 3; round++) {
+    for (const i of order) {
+      const delay = k++ * 55;
+      if (i === view.you) {
+        const slot = $('slots').children[round]?.lastElementChild;
+        const mine = $('hand').children[round];
+        if (slot) flyIn(slot, stock, { delay, flip: true, ms: 520 });
+        if (mine) flyIn(mine, stock, { delay: delay + 480, flip: true, ms: 560 });
+      } else {
+        const mini = seatNode(i)?.querySelectorAll('.mini')[round];
+        if (mini) flyIn(mini, stock, { delay, flip: true, ms: 480, spin: 40 });
+      }
+      setTimeout(() => sound('play'), delay);
+    }
+  }
+}
+
+// Cards picked up from the stock turn over on their way to your hand.
+function drawCards(before) {
+  const had = new Set([...before.hand, ...before.players[before.you].up].map(c => c.id));
+  const stock = rect($('stock'));
+  [...$('hand').children].filter(n => !had.has(Number(n.dataset.id)))
+    .forEach((n, i) => flyIn(n, stock, { delay: 140 + i * 110, flip: true, ms: 520 }));
+}
+
+function play(events, from, before) {
+  const has = k => events.find(e => e.e === k);
+  const lines = [];
+  for (const e of events) {
+    const who = e.p >= 0 && view.players[e.p] ? nameOf(e.p) : '';
+    if (e.e === 'start') lines.push(t('evStart', who, e.v));
+    if (e.e === 'blind' && !e.ok) lines.push(t('evBlindBad', who));
+    if (e.e === 'take') lines.push(t('evTake', who, e.n));
+    if (e.e === 'burn' && (e.why === 'four' || still())) lines.push(t(e.why === 'four' ? 'evFour' : 'evBurn'));
+    if (e.e === 'skip') lines.push(t('evSkip', [...new Set(e.who)].map(nameOf).join(getLang() === 'ar' ? '، ' : ', ')));
+    if (e.e === 'reverse') lines.push(t('evReverse'));
+    if (e.e === 'flip') lines.push(t('evFlip'));
+    if (e.e === 'shil') lines.push(t('evShil', nameOf(e.target), e.n));
+    if (e.e === 'out') lines.push(t('evOut', who));
+  }
+  if (lines.length) say(lines.join(' · '), 3200);
+
+  const loud = ['over', 'shil', 'burn', 'take', 'out', 'skip', 'reverse', 'flip', 'play'].find(k => has(k));
+  if (still()) { sound(loud); return; }
+  // The burn sound waits for the card to arrive.
+  sound(loud === 'burn' ? 'play' : loud);
+
+  if (has('deal')) { dealOut(); return; }
+
+  const played = has('play'), burn = has('burn'), shil = has('shil'), take = has('take'), blind = has('blind');
+  if (before && played?.p === view.you) drawCards(before);
+
+  if (burn && played) burnUp(played.cards, from, burn.why === 'four');
+  else if (played && has('flip')) {
+    // The flip card arrives, then the bottom card slides out from under the pile.
+    const top = $('pile').lastElementChild;
+    const own = $('pile').querySelector(`[data-id="${played.cards[0].id}"]`);
+    if (own) { trail(own, 420); landed(flyIn(own, from[played.cards[0].id], { spin: 20 }), FLIP); }
+    if (top && top !== own) {
+      const h = pileBox().height;
+      top.animate([
+        { transform: 'translate(0,0) scale(.9)', zIndex: -1, opacity: 0, offset: 0 },
+        { transform: 'translate(0,0) scale(.9)', zIndex: -1, opacity: 1, offset: 0.35 },
+        { transform: `translate(${h * 0.75}px,${h * 0.12}px) rotate(16deg) scale(.95)`, zIndex: -1, offset: 0.62 },
+        { transform: `translate(${h * 0.75}px,${-h * 0.1}px) rotate(10deg) scale(1.08)`, zIndex: 5, offset: 0.66 },
+        { transform: getComputedStyle(top).transform, zIndex: 5, offset: 1 },
+      ], { duration: 1300, easing: 'ease-in-out', fill: 'backwards' });
+    }
+    setTimeout(() => callout(cardName(FLIP)), 420);
+  } else if (played) {
+    played.cards.forEach((c, i) => {
+      const node = $('pile').querySelector(`[data-id="${c.id}"]`);
+      if (!node) return;
+      trail(node, 420 + i * 70, c.v === 9 ? 'ghost' : 'ember');
+      const a = flyIn(node, from[c.id], { delay: i * 70, spin: -16 + i * 8 });
+      if (i === played.cards.length - 1) landed(a, c.v);
+    });
+    const v = played.cards[0].v;
+    if (v === 0 || v === 5 || v === 9) setTimeout(() => callout(cardName(v), v === 5 ? '' : 'pale'), 380);
+  }
+
+  const skip = has('skip'), reverse = has('reverse');
+  if (skip) {
+    setTimeout(() => callout(cardName(6), 'pale'), 380);
+    setTimeout(() => {
+      for (const i of new Set(skip.who)) {
+        const n = seatNode(i);
+        if (!n) continue;
+        wisps(center(rect(n)), 56, 40);
+        n.classList.add('frozen');
+        setTimeout(() => n.classList.remove('frozen'), 1100);
+      }
+    }, 460);
+  }
+  if (reverse) {
+    setTimeout(() => {
+      callout(cardName(7));
+      blaze(1000);
+      const back = view?.dir === 1 ? -1 : 1;
+      $('wheel').animate([{ transform: 'rotate(0)' }, { transform: `rotate(${back * 360}deg)` }], { duration: 1100, easing: 'cubic-bezier(.3,0,.15,1)' });
+      wave(center(pileBox()), pileBox().width * 2.6);
+    }, 400);
+  }
+
+  if (blind && !blind.ok) {
+    const n = ghost(art(blind.card.v), pileBox(), 1);
+    flyIn(n, seatRect(blind.p), { flip: true, ms: 620 });
+    setTimeout(() => n.remove(), 1100);
+    sweep(take.n, take.p, { delay: 1100 });
+  } else if (take) sweep(take.n, take.p);
+
+  if (shil) {
+    const box = pileBox();
+    const n = ghost(art(SHIL), box, 0);
+    n.classList.add('slam');
+    blaze(2000);
+    setTimeout(() => {
+      setTimeout(() => callout('شيل!', 'huge'), 260);
+      wave(center(box), box.width * 2.3);
+      burst(center(box), 50, 'ember', 430);
+      fire(box, 0.7);
+      quake($('table'), true);
+    }, 330);
+    setTimeout(() => n.classList.add('burning'), 620);
+    setTimeout(() => n.remove(), 1600);
+    sweep(shil.n, shil.target, { hand: true, delay: 520 });
+  }
+
+  const gone = has('out');
+  if (gone) setTimeout(() => {
+    const n = view && seatNode(gone.p);
+    if (n) { const at = center(rect(n)); burst(at, 60, 'ember', 380); wave(at, 200); }
+  }, 600);
+}
+
+// ---------- round result ----------
+function showResult() {
+  if (!view || view.phase !== 'over') return;
+  const chief = view.matchLoser;
+  const who = chief >= 0 ? chief : view.loser;
+  const mine = who === view.you;
+  $('resultArt').src = art(mine ? SHIL : chief >= 0 ? 13 : 1);
+  $('resultTitle').textContent = chief >= 0
+    ? (mine ? t('matchLoseYou') : t('matchLose', nameOf(who)))
+    : (mine ? t('overLoseYou') : t('overLose', nameOf(who)));
+  $('resultTitle').classList.toggle('bad', mine);
+  $('resultNote').textContent = chief >= 0 ? t('matchNote') : mine ? '' : t('overWin');
+  $('scores').replaceChildren(...[...view.order, view.loser].map(i => {
+    const li = el('li');
+    const n = el('span', 'who', nameOf(i)); n.dir = 'auto';
+    li.append(n, pips(view.players[i].losses));
+    return li;
+  }));
+  const host = solo || room?.isHost;
+  $('next').hidden = !host;
+  $('nextWait').hidden = !!host;
+  $('next').textContent = t(chief >= 0 ? 'newMatch' : 'next');
+  if (!$('result').open) $('result').showModal();
+}
+
+// ---------- wiring ----------
+$('solo').onclick = startSolo;
+$('create').onclick = () => goOnline(() => HostRoom.open(myName() || t('host'), roomEvents));
+$('joinForm').onsubmit = e => {
+  e.preventDefault();
+  const code = cleanCode($('code').value);
+  $('code').value = code;
+  if (code.length !== 5) { $('netMsg').textContent = t('noRoom'); return; }
+  goOnline(() => GuestRoom.join(code, myName(), roomEvents));
+};
+$('copy').onclick = async () => {
+  const url = `${location.origin}${location.pathname}?room=${room.code}`;
+  try { await navigator.clipboard.writeText(url); $('copy').textContent = t('copied'); }
+  catch { prompt(t('copy'), url); }
+  setTimeout(() => { $('copy').textContent = t('copy'); }, 1800);
+};
+$('botPlus').onclick = () => room?.bots(1);
+$('botMinus').onclick = () => room?.bots(-1);
+$('startRoom').onclick = () => room?.start();
+$('lobbyBack').onclick = quit;
+$('leave').onclick = () => $('confirm').showModal();
+$('leaveYes').onclick = quit;
+$('resultLeave').onclick = quit;
+$('result').addEventListener('cancel', e => e.preventDefault());
+$('next').onclick = () => { if (solo) solo.nextRound(); else room?.nextRound(); };
+$('mute').setAttribute('aria-pressed', soundOn());
+$('mute').onclick = () => $('mute').setAttribute('aria-pressed', toggleSound());
+document.querySelectorAll('[data-open]').forEach(b => { b.onclick = () => $(b.dataset.open).showModal(); });
+document.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => b.closest('dialog').close(); });
+document.querySelectorAll('[data-lang]').forEach(b => { b.onclick = () => { setLang(getLang() === 'ar' ? 'en' : 'ar'); applyText(); }; });
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || $('game').hidden || !view || document.querySelector('dialog[open]')) return;
+  if (picked.length && myTurn() && e.target.closest?.('.card')) { e.preventDefault(); playPicked(); }
+});
+addEventListener('beforeunload', e => { if (room?.isHost && room.match) e.preventDefault(); });
+
+for (let v = 0; v <= SHIL; v++) new Image().src = art(v);
+for (const src of [BACK, 'assets/hand.webp']) new Image().src = src;
+
+$('name').value = store.read('shil-name') || '';
+setLang(getLang());
+applyText();
+const invited = cleanCode(new URLSearchParams(location.search).get('room'));
+if (invited) { $('code').value = invited; $('name').focus(); }
