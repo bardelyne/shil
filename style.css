@@ -61,7 +61,7 @@ input {
 }
 #home .frame { position: fixed; inset: 0; z-index: -1; opacity: .7; }
 #home .frame i { width: min(15vw, 25dvh, 230px); }
-.stage { position: sticky; align-self: start; top: max(0px, calc(50dvh - var(--u) * .87)); height: calc(var(--u) * 1.74); perspective: 1100px; --px: 0; --py: 0; }
+.stage { position: sticky; align-self: start; top: max(0px, calc(50dvh - var(--u) * .87)); height: calc(var(--u) * 1.74); perspective: 1100px; --px: 0; --py: 0; pointer-events: none; }
 .stage::before {
   content: ''; position: absolute; inset: -40%; z-index: -1;
   background: radial-gradient(closest-side, rgb(150 30 26 / .5), rgb(90 16 18 / .22) 45%, transparent);
@@ -108,7 +108,8 @@ input {
 @keyframes reach-in { from { opacity: 0; transform: translate(38%, -34%); } }
 @keyframes grasp { 50% { transform: translate(-2%, 2.6%) rotate(-2.4deg); } }
 
-.menu { display: grid; gap: clamp(12px, 2.4dvh, 22px); animation: rise .7s .25s cubic-bezier(.2,.8,.3,1) backwards; }
+/* Kept above the art, whose glow spreads far past its own column. */
+.menu { position: relative; z-index: 1; display: grid; gap: clamp(12px, 2.4dvh, 22px); animation: rise .7s .25s cubic-bezier(.2,.8,.3,1) backwards; }
 .tagline { font: 600 clamp(24px, 2.6vw, 33px)/1.25 var(--display); text-wrap: balance; text-shadow: 0 2px 18px #000; }
 .block { display: grid; gap: 14px; }
 .block + .block { border-top: 1px solid #3a2a2c; padding-top: clamp(12px, 2.4dvh, 22px); }
