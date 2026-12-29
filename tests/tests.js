@@ -92,7 +92,13 @@ test('you draw by hand, back to 3 and never above', () => {
 test('forgetting to draw costs 3 cards once the next player plays', () => {
   const make = () => { const s = table([[4, 6, 7], [5, 5, 9], [1]], [2], { stock: [10, 11, 12, 13, 1].map(C) }); play(s, 0, 4); return s; };
   const s = make(); eq(play(s, 1, 9).pop(), { e: 'forgot', p: 0, n: 3 });
-  eq([s.players[0].hand.length, owed(s, 0), owed(s, 1)], [5, 0, 1]);
+  eq([s.players[0].hand.length, owed(s, 0), owed(s, 1)], [2, 0, 1], 'nothing is drawn yet');
+  eq(act(s, 0, { t: 'draw' }), null, 'not before their turn');
+  act(s, 1, { t: 'draw' }); s.players[2].hand.push(C(13)); play(s, 2, 13);
+  eq([s.turn, owed(s, 0), viewFor(s, 0).fine, viewFor(s, 0).canTake], [0, 3, true, false]);
+  eq(play(s, 0, 6), null, 'draw first');
+  eq(act(s, 0, { t: 'draw' }), [{ e: 'draw', p: 0, n: 3 }]); eq([s.players[0].hand.length, owed(s, 0), s.players[0].fine], [5, 0, false]);
+  const e = make(); play(e, 1, 9); e.stock = []; e.turn = 0; e.pile = [C(2)]; eq([owed(e, 0), !!play(e, 0, 6), e.players[0].fine], [0, true, false], 'no stock left');
   const d = make(); act(d, 0, { t: 'draw' }); play(d, 1, 9); eq(d.players[0].hand.length, 3);
   const g = make(); act(g, 1, { t: 'play', ids: [g.players[1].hand[2].id] }, Math.random, new Set([0])); eq(g.players[0].hand.length, 3, 'spared');
   const bad = make(); eq(act(bad, 1, { t: 'play', ids: [999] }), null); eq(owed(bad, 0), 1, 'a refused move costs nothing');
@@ -151,6 +157,16 @@ test('Shil makes a chosen player take the pile, then leaves the game', () => {
   eq(act(s, 0, { t: 'target', target: 0 }), null, 'self');
   act(s, 0, { t: 'target', target: 2 });
   eq([s.players[2].hand.length, s.pile.length, s.burned, s.turn], [3, 0, 1, 1]);
+});
+test('Shil can bring back a player who already got out', () => {
+  const s = table([[SHIL, 1], [1], []], [3, 7]); s.players[2] = { ...s.players[2], down: [], out: true }; s.order = [2];
+  play(s, 0, SHIL); eq(s.phase, 'target');
+  eq(act(s, 0, { t: 'target', target: 2 }).map(e => e.e), ['shil', 'back']);
+  eq([s.players[2].out, s.players[2].hand.length, s.order, s.turn], [false, 2, [], 1]);
+  play(s, 1, 1); eq(s.turn, 2, 'they play again');
+  const t = table([[SHIL], [1], []], [3]); t.players[0].down = []; t.players[2] = { ...t.players[2], down: [], out: true }; t.order = [2];
+  play(t, 0, SHIL); act(t, 0, { t: 'target', target: 2 });
+  eq([t.phase, t.order, t.players[0].out, t.turn], ['play', [0], true, 1], 'thrown as a last card');
 });
 test('Shil as a last card still picks a target before you leave', () => {
   const s = table([[SHIL], [1], [1]], [3, 7]); s.players[0].down = [];

@@ -184,7 +184,7 @@ input {
 .seat-head { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; column-gap: 8px; max-width: 100%; font-size: 14px; }
 .seat.turn { border-color: var(--ember); background: rgb(255 95 87 / .09); }
 .seat.ready .who { color: var(--ghost); }
-.seat.gone { opacity: .5; }
+.seat.gone:not(.target) { opacity: .5; }
 .seat.frozen, .hand.frozen { animation: freeze 1.1s ease-out; }
 .seat.target { border-color: var(--ember); background: rgb(255 95 87 / .18); animation: beckon 1s infinite alternate; }
 .minis { display: flex; gap: 3px; }

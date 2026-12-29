@@ -32,7 +32,9 @@ export function botMove(view, rnd = Math.random) {
   }
 
   if (view.phase === 'target') {
-    // Hand the pile to whoever is closest to getting out.
+    // Bring someone back, or hand the pile to whoever is closest to getting out.
+    const gone = view.players.flatMap((p, i) => (p.out && i !== view.you ? [i] : []));
+    if (gone.length && rnd() < 0.6) return { t: 'target', target: gone[Math.floor(rnd() * gone.length)] };
     const others = view.players.map((p, i) => ({ i, n: left(p), out: p.out })).filter(o => o.i !== view.you && !o.out);
     others.sort((a, b) => a.n - b.n);
     return { t: 'target', target: others[0].i };

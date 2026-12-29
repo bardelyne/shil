@@ -239,7 +239,7 @@ function renderOpponents() {
   for (let k = n - 1; k >= 1; k--) {
     const i = (view.you + k) % n;
     const p = view.players[i];
-    const can = targeting && !p.out;
+    const can = targeting;
     const s = el(can ? 'button' : 'div', 'seat');
     s.dataset.seat = i;
     if (can) { s.classList.add('target'); s.onclick = () => send({ t: 'target', target: i }); }
@@ -495,7 +495,7 @@ function setupPick(b, c, inZone) {
 
 function pick(c, ok) {
   const info = cardInfo(c.v);
-  if (!ok && view.owe) { say(t('drawFirst')); return; }
+  if (!ok && view.owe) { say(view.fine ? t('fineNow', view.owe) : t('drawFirst')); return; }
   if (!ok) { if (info) say(`${info[0]}: ${info[1]}`, 3500); return; }
   const all = [...view.hand, ...view.players[view.you].up];
   const first = all.find(x => x.id === picked[0]);
@@ -530,15 +530,15 @@ function renderActs(me) {
     const mine = view.hand.find(c => c.v === view.first.v);
     if (mine) button(t('throwIt', view.first.v), () => send({ t: 'play', ids: [mine.id] }));
   } else if (view.owe && view.phase === 'play') {
-    hint.textContent = myTurn() ? t('drawFirst') : t('drawHint');
+    hint.textContent = view.fine ? t('fineNow', view.owe) : myTurn() ? t('drawFirst') : t('drawHint');
     hint.classList.add('strong');
     button(t('draw', view.owe), drawNow);
   } else if (!myTurn()) {
     const n = view.players[view.turn].name;
     const now = view.phase === 'target' ? t('targetOf', n) : t('turnOf', n);
-    hint.textContent = me.out ? `${t('overWin')} · ${now}` : now;
+    hint.textContent = me.out ? `${t('overWin')} · ${now}` : view.fine && view.stock ? `${now} · ${t('fineLater')}` : now;
   } else if (view.phase === 'target') {
-    hint.textContent = t('targetHint');
+    hint.textContent = view.players.some(p => p.out) ? t('targetBack') : t('targetHint');
     hint.classList.add('strong');
   } else if (zone() === 'down') {
     hint.textContent = t('blindHint');
@@ -816,6 +816,7 @@ function play(events, from, before) {
     if (e.e === 'reverse') lines.push(t('evReverse'));
     if (e.e === 'flip') lines.push(t('evFlip'));
     if (e.e === 'shil') lines.push(t('evShil', nameOf(e.target), e.n));
+    if (e.e === 'back') lines.push(t('evBack', who));
     if (e.e === 'out') lines.push(t('evOut', who));
   }
   if (lines.length) say(lines.join(' · '), 3200);
@@ -829,10 +830,10 @@ function play(events, from, before) {
 
   const played = has('play'), burn = has('burn'), shil = has('shil'), take = has('take'), blind = has('blind');
   for (const e of events) {
-    if (e.e !== 'draw' && e.e !== 'forgot') continue;
+    if (e.e === 'forgot') quake(seatNode(e.p));
+    if (e.e !== 'draw') continue;
     if (e.p !== view.you) dealTo(e.p, e.n);
     else if (before) drawCards(before);
-    if (e.e === 'forgot') quake(seatNode(e.p));
   }
   if (has('start')?.who.length > 1) { blaze(1500); wave(center(pileBox()), pileBox().width * 2.2); }
 

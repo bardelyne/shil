@@ -49,7 +49,7 @@ export function newRound(seats, rnd = Math.random) {
   const stock = shuffle(buildDeck(), rnd);
   const players = seats.map(() => ({
     down: stock.splice(0, 3), up: stock.splice(0, 3), hand: stock.splice(0, 3),
-    ready: false, out: false, due: false,
+    ready: false, out: false, due: false, fine: false,
   }));
   return { phase: 'swap', players, stock, pile: [], burned: 0, turn: -1, dir: 1, order: [], loser: -1 };
 }
@@ -72,9 +72,11 @@ function step(s, from, steps) {
   return i;
 }
 
-// How many cards a player still has to draw after their last play.
+// How many cards a player has to draw now: back up to 3 after their last play,
+// or the penalty for having forgotten, which waits until it is their turn.
 export function owed(s, seat) {
   const p = s.players[seat];
+  if (p.fine) return s.phase === 'play' && s.turn === seat ? Math.min(FORGOT, s.stock.length) : 0;
   if (!p.due || p.out || (s.phase !== 'play' && s.phase !== 'target')) return 0;
   return Math.max(0, Math.min(HAND - p.hand.length, s.stock.length));
 }
@@ -83,7 +85,7 @@ function draw(s, seat, n) {
   const p = s.players[seat];
   n = Math.min(n, s.stock.length);
   for (let i = 0; i < n; i++) p.hand.push(s.stock.pop());
-  p.due = false;
+  p.due = p.fine = false;
   return n;
 }
 
@@ -138,7 +140,7 @@ function land(s, seat, cards, ev) {
   if (v === SHIL) {
     s.burned += cards.length;
     if (!s.pile.length) return finish(s, seat, ev);
-    const others = s.players.map((q, i) => i).filter(i => i !== seat && !s.players[i].out);
+    const others = s.players.map((q, i) => i).filter(i => i !== seat); // players who are out can be brought back
     if (others.length === 1) return dump(s, seat, others[0], ev);
     s.phase = 'target';
     return;
@@ -191,6 +193,11 @@ function dump(s, seat, target, ev) {
   s.players[target].hand.push(...s.pile);
   s.pile = [];
   ev.push({ e: 'shil', p: seat, target, n });
+  if (s.players[target].out) {
+    Object.assign(s.players[target], { out: false, due: false, fine: false });
+    s.order = s.order.filter(i => i !== target);
+    ev.push({ e: 'back', p: target });
+  }
   finish(s, seat, ev);
 }
 
@@ -224,14 +231,16 @@ export function act(s, seat, a, rnd = Math.random, spare = null) {
   const late = s.players.map((_, i) => i).filter(i => i !== seat && owed(s, i));
   const ev = move(s, seat, a, rnd);
   if (!ev || s.phase === 'over') return ev;
+  s.players[seat].fine = false; // nothing was left to draw
   // Someone else has played, so anyone who had not drawn yet forgot to.
   for (const i of late) {
     if (spare?.has(i)) {
       const n = owed(s, i);
       if (n) ev.push({ e: 'draw', p: i, n: draw(s, i, n) });
     } else {
-      const n = draw(s, i, FORGOT);
-      if (n) ev.push({ e: 'forgot', p: i, n });
+      s.players[i].due = false;
+      s.players[i].fine = true;
+      ev.push({ e: 'forgot', p: i, n: FORGOT });
     }
   }
   return ev;
@@ -272,7 +281,7 @@ function move(s, seat, a, rnd) {
 
   if (s.phase === 'target') {
     const t = a.target;
-    if (a.t !== 'target' || !Number.isInteger(t) || t === seat || !s.players[t] || s.players[t].out) return null;
+    if (a.t !== 'target' || !Number.isInteger(t) || t === seat || !s.players[t]) return null;
     dump(s, seat, t, ev);
     return ev;
   }
@@ -337,6 +346,7 @@ export function viewFor(s, seat) {
     hand: s.players[seat] ? s.players[seat].hand.slice() : [],
     first: s.phase === 'open' ? s.first : null,
     owe: s.players[seat] ? owed(s, seat) : 0,
+    fine: !!s.players[seat]?.fine,
     canTake: s.phase === 'play' && s.turn === seat && canTake(s, seat),
     players: s.players.map(p => ({
       handN: p.hand.length, up: p.up.slice(), downN: p.down.length, ready: p.ready, out: p.out,
