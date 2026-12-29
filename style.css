@@ -92,7 +92,7 @@ input {
     var(--night);
 }
 .table {
-  height: 100%; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+  position: relative; z-index: 1; height: 100%; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto auto;
   padding: 0 10px max(10px, env(safe-area-inset-bottom));
 }
 /* The carved frame from the cover, one corner mirrored four ways. */
@@ -107,7 +107,7 @@ input {
 #status { color: var(--ember); font-weight: 600; }
 #mute[aria-pressed=false] { text-decoration: line-through; opacity: .6; }
 
-.opps { position: relative; z-index: 2; display: flex; justify-content: center; gap: clamp(4px, 1.4vw, 18px); --mw: min(44px, calc((100vw - 20px) / var(--n) / 3 - 7px)); }
+.opps { position: relative; z-index: 2; display: flex; justify-content: center; gap: clamp(4px, 1.4vw, 18px); --mw: min(44px, calc((100vw - 20px) / var(--n) / 3 - 6px - .47vw)); }
 .seat {
   position: relative; display: grid; gap: 6px; justify-items: center; align-content: start;
   padding: 6px 5px 8px; min-width: 0; flex: 0 1 190px;
