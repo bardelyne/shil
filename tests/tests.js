@@ -1,6 +1,7 @@
 // Open tests/index.html through any local web server to run these.
 import { FLIP, SHIL, buildDeck, newRound, act, owed, fits, pileValue, viewFor, cardsLeft } from '../js/engine.js';
 import { botMove } from '../js/bot.js';
+import { Room } from '../server/room.js';
 
 const lines = [];
 let failed = 0;
@@ -176,6 +177,139 @@ test('junk from the network is refused without changes', () => {
   for (const a of [null, 1, 'x', {}, { t: 'play' }, { t: 'play', ids: [] }, { t: 'play', ids: ['4'] }, { t: 'play', ids: [null] },
     { t: 'blind', i: 0 }, { t: 'blind', i: 'length' }, { t: 'target', target: 1 }, { t: 'ready' }]) eq(act(s, 0, a), null, JSON.stringify(a));
   eq(act(s, 1, { t: 'take' }), null); eq(JSON.stringify(s), before);
+});
+
+// ---------- the room server, with a pretend clock and connections ----------
+const realNow = Date.now;
+let clock = 0;
+const online = (name, fn) => test(name, () => { clock = 1e12; Date.now = () => clock; try { fn(); } finally { Date.now = realNow; } });
+
+// `nap` rebuilds the room from its saved copy before every event, the way
+// Cloudflare does after the room has slept.
+function lounge({ nap = true } = {}) {
+  const L = { saved: null, at: null, writes: 0, cleared: 0, sockets: [], onSend: null };
+  const io = {
+    sockets: () => L.sockets.filter(ws => ws.open),
+    save: d => { L.saved = JSON.stringify(d); L.writes++; },
+    clear: () => { L.saved = null; L.at = null; L.cleared++; },
+    alarm: at => { if (at !== L.at) L.writes++; L.at = at; },
+    heard: ws => ws.heard,
+  };
+  const wake = () => { if (nap || !L.room) L.room = new Room(io, L.saved && JSON.parse(L.saved)); return L.room; };
+  L.connect = () => {
+    const ws = {
+      open: true, heard: 0, got: [], tag: null,
+      send(t) { if (!this.open) throw new Error('closed'); const m = JSON.parse(t); this.got.push(m); L.onSend?.(this, m, t); },
+      close() { this.open = false; },
+      serializeAttachment(d) { this.tag = d && { ...d }; }, deserializeAttachment() { return this.tag; },
+      say(m) { wake().message(this, typeof m === 'string' ? m : JSON.stringify(m)); },
+      drop() { this.open = false; wake().close(this); },
+      last() { return this.got[this.got.length - 1]; },
+    };
+    L.sockets.push(ws);
+    return ws;
+  };
+  L.join = (n, extra = {}) => { const ws = L.connect(); ws.key = 'secret-key-of-' + n; ws.say({ t: 'hello', name: n, key: ws.key, ...extra }); return ws; };
+  L.ring = () => { clock = Math.max(clock, L.at); L.at = null; wake().alarm(); };
+  L.state = () => JSON.parse(L.saved).match.state;
+  return L;
+}
+
+online('a room opens, fills up and refuses strangers', () => {
+  const L = lounge();
+  eq(L.join('Lost').last(), { t: 'noRoom' }); eq(L.saved, null);
+  const a = L.join('Ann', { create: true }), b = L.join('Bob');
+  eq(b.last(), { t: 'lobby', list: [{ name: 'Ann', kind: 'host' }, { name: 'Bob', kind: 'remote' }], you: 1, host: false });
+  eq(L.join('Eve', { create: true }).last(), { t: 'taken' });
+  b.say({ t: 'start' }); b.say({ t: 'bots', change: 1, name: 'X' }); eq(JSON.parse(L.saved).seats.length, 2, 'guests cannot run the room');
+  for (let i = 0; i < 6; i++) a.say({ t: 'bots', change: 1, name: 'B' + i });
+  eq(a.last().list.length, 6); eq(L.join('Seven').last(), { t: 'full' });
+  a.say({ t: 'bots', change: -1 }); eq(b.last().list.length, 5);
+  a.say({ t: 'start' }); eq([a.last().t, b.last().t], ['view', 'view']);
+  eq(L.join('Late').last(), { t: 'full' });
+});
+online('no message ever contains a card its player may not see', () => {
+  const allowed = new Set(['play', 'flip', 'blind']);
+  let checked = 0, moves = 0;
+  for (let g = 0; g < 25; g++) {
+    const L = lounge({ nap: g % 2 === 0 });
+    const people = ['Ann', 'Bob', 'Cat'].map((n, i) => L.join(n, { create: !i }));
+    people[0].say({ t: 'bots', change: 1, name: 'Bot' });
+    L.onSend = (ws, m, text) => {
+      for (const o of people) if (text.includes(o.key)) throw new Error('a seat key was sent');
+      if (m.t !== 'view') return;
+      const s = L.room.match?.state;
+      if (!s) return;
+      const me = people.indexOf(ws), secret = new Set([...s.stock, ...s.players.flatMap((p, i) => [...p.down, ...(i === me ? [] : p.hand)])].map(c => c.id));
+      const look = o => { if (!o || typeof o !== 'object') return; if ('v' in o && 'id' in o && secret.has(o.id)) throw new Error('leaked ' + JSON.stringify(o)); Object.values(o).forEach(look); };
+      look(m.view);
+      for (const e of m.events) if (!allowed.has(e.e) && (e.card || e.cards)) throw new Error('card in event ' + e.e);
+      eq(Object.keys(m.view.players[0]).sort(), ['away', 'bot', 'downN', 'handN', 'losses', 'name', 'out', 'ready', 'up']);
+      checked++;
+    };
+    people[0].say({ t: 'start' });
+    for (let k = 0; L.state().phase !== 'over'; k++, moves++) {
+      if (k > 3000) throw new Error('never ends');
+      const i = people.findIndex((ws, i) => { const v = ws.last().view; return v.phase === 'swap' ? !v.players[i].ready : v.owe || v.turn === i || (v.phase === 'open' && v.first.who.includes(i)); });
+      if (i < 0) { L.ring(); continue; }
+      clock += 700;
+      const v = people[i].last().view;
+      people[i].say({ t: 'act', a: v.owe ? { t: 'draw' } : botMove(v) });
+    }
+    eq(people[0].last().view.phase, 'over');
+    if (g === 24) lines.push(`      ${checked} messages checked, about ${Math.round(L.writes)} saves in the last round`);
+  }
+});
+online('a dropped player gets their own seat and hand back, and only with their key', () => {
+  const L = lounge();
+  const a = L.join('Ann', { create: true }), b = L.join('Bob');
+  a.say({ t: 'start' });
+  const hand = b.last().view.hand;
+  b.drop();
+  eq(a.last().view.players[1].away, true);
+  const thief = L.connect(); thief.say({ t: 'hello', name: 'Bob', key: 'some-other-key-123' }); eq(thief.last(), { t: 'full' });
+  a.say({ t: 'act', a: { t: 'ready' } });
+  eq(L.at - clock, 10000, 'time to come back');
+  const b2 = L.join('Bob');
+  eq([b2.last().view.you, b2.last().view.hand, a.last().view.players[1].away], [1, hand, false]);
+  const b3 = L.join('Bob'); eq([b2.open, b2.last(), b3.last().view.you], [false, { t: 'moved' }, 1], 'second tab takes over');
+});
+online('when the host leaves, the next player runs the room', () => {
+  const L = lounge();
+  const a = L.join('Ann', { create: true }); a.say({ t: 'bots', change: 1, name: 'Bot' });
+  const b = L.join('Bob'), c = L.join('Cat');
+  a.drop(); eq([b.last().host, c.last().host], [true, false]);
+  b.say({ t: 'start' }); eq([b.last().host, b.last().view.players.length], [true, 3]);
+  b.drop(); eq(c.last().host, true);
+  for (let k = 0; k < 3000 && L.state().phase !== 'over'; k++) L.ring();
+  c.say({ t: 'next' }); eq([c.last().view.phase, c.last().view.round], ['swap', 2]);
+});
+online('someone who stops playing is played for, and silence counts as leaving', () => {
+  const L = lounge();
+  const a = L.join('Ann', { create: true }), b = L.join('Bob');
+  a.say({ t: 'start' });
+  const t0 = clock; L.ring(); eq(clock - t0, 60000); eq(L.state().phase, 'open');
+  L.ring(); eq(L.state().phase, 'play');
+  a.heard = clock + 1e6; b.heard = clock - 131000; L.ring(); eq(a.last().view.players[1].away, true);
+});
+online('an empty room stands still, then is deleted', () => {
+  const L = lounge();
+  const a = L.join('Ann', { create: true }); a.say({ t: 'bots', change: 1, name: 'Bot' }); a.say({ t: 'start' });
+  a.drop(); const before = JSON.stringify(L.state());
+  eq(L.at - clock, 600000); clock += 300000;
+  const a2 = L.join('Ann'); eq(a2.last().view.you, 0); eq(JSON.stringify(L.state()), before);
+  a2.drop(); L.ring(); eq([L.cleared, L.saved, L.at], [1, null, null]);
+  eq(L.join('Ann').last(), { t: 'noRoom' });
+});
+online('junk and floods do not hurt the room', () => {
+  const L = lounge({ nap: false });
+  const a = L.join('Ann', { create: true }), b = L.join('Bob');
+  a.say({ t: 'start' }); const before = JSON.stringify(L.state());
+  for (const m of ['', 'x', 'null', '[]', '1', '{"t":"act"}', '{"t":"act","a":{"t":"play","ids":[null]}}', '{"t":"act","a":{"t":"swap","hand":{},"up":[]}}', '{"t":"hello"}', '{"t":"next"}']) b.say(m);
+  eq(JSON.stringify(L.state()), before);
+  for (let i = 0; i < 60; i++) b.say('{}');
+  eq([b.open, a.open, a.last().view.players[1].away], [false, true, true]);
+  a.say('x'.repeat(5000)); eq(a.open, false);
 });
 
 const stats = {};

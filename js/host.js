@@ -1,29 +1,47 @@
-// Runs a match. The same class drives solo games and online rooms:
-// seats are the local player, bots, or remote players with a send function.
+// Runs a match. The same class drives solo games in the browser and online
+// rooms on the server: seats are the local player, bots, or remote players.
 import { newRound, act, owed, viewFor, LOSSES_TO_END } from './engine.js';
 import { botMove } from './bot.js';
 
 const TURN_LIMIT = 60000; // online only: after this a bot plays the turn
 const DRAW_TIME = 4500;   // how long a bot waits for someone who has not drawn
+const RETURN_TIME = 10000; // how long a dropped player has before a bot plays for them
 const GRACE = 2000;       // no penalty when the next player was quicker than this
+
+// Fair shuffles that nobody can predict from cards they have already seen.
+const random = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
 
 export class Match {
   // seats: [{ name, kind: 'me' | 'bot' | 'remote' }], onUpdate(seat, view, events)
-  constructor(seats, onUpdate, { timed = false, speed = 1 } = {}) {
-    this.seats = seats.map(s => ({ ...s, losses: 0 }));
+  // `wake(at)` asks for a call to fire() at that time, or for none when null.
+  constructor(seats, onUpdate, { timed = false, speed = 1, wake = null, saved = null } = {}) {
     this.onUpdate = onUpdate;
     this.timed = timed;
     this.speed = speed;
-    this.round = 0;
     this.timer = null;
+    this.wake = wake || (at => {
+      clearTimeout(this.timer);
+      if (at !== null) this.timer = setTimeout(() => this.fire(), Math.max(0, at - Date.now()));
+    });
+    if (saved) { Object.assign(this, saved); return; }
+    this.seats = seats.map(s => ({ ...s, losses: 0 }));
+    this.round = 0;
     this.dueAt = [];
+    this.next = null;     // what happens by itself: { at, seat }, seat -1 = ready everyone
+    this.deadline = 0;    // when the player's time runs out, 0 = no limit
     this.nextRound();
+  }
+
+  // Everything needed to carry on later: pass it back as `saved`.
+  save() {
+    const { seats, state, round, dueAt, next, deadline } = this;
+    return { seats, state, round, dueAt, next, deadline };
   }
 
   nextRound() {
     if (this.matchLoser() >= 0) { this.seats.forEach(s => { s.losses = 0; }); this.round = 0; }
     this.round++;
-    this.state = newRound(this.seats);
+    this.state = newRound(this.seats, random);
     this.dueAt = [];
     this.push([{ e: 'deal' }]);
   }
@@ -35,7 +53,7 @@ export class Match {
   act(seat, action) {
     const s = this.state, now = Date.now();
     const spare = new Set(this.dueAt.map((at, i) => (at && now - at < GRACE ? i : -1)));
-    const ev = act(s, seat, action, Math.random, spare);
+    const ev = act(s, seat, action, random, spare);
     if (!ev) return false;
     this.seats.forEach((_, i) => {
       if (this.auto(i) && owed(s, i)) ev.push(...act(s, i, { t: 'draw' }));
@@ -51,6 +69,7 @@ export class Match {
   // A remote player dropped: a bot keeps the seat warm until they return.
   setAway(seat, away) {
     this.seats[seat].away = away;
+    this.seats[seat].backBy = away ? Date.now() + RETURN_TIME : 0;
     this.push(away && act(this.state, seat, { t: 'draw' }) || []);
   }
 
@@ -76,40 +95,45 @@ export class Match {
     const auto = i => this.auto(i);
     // Keep a running clock when someone merely draws, joins or leaves.
     const resume = events.every(e => e.e === 'draw') && this.deadline ? this.deadline - Date.now() : 0;
-    clearTimeout(this.timer);
+    this.next = null;
     this.deadline = 0;
-    if (s.phase === 'over') return;
 
     if (s.phase === 'swap') {
       const i = s.players.findIndex((p, k) => !p.ready && auto(k));
-      if (i >= 0) this.timer = setTimeout(() => this.autoMove(i), 350 * this.speed);
-      else if (this.timed) this.arm(() => s.players.forEach((p, k) => { if (!p.ready) this.act(k, { t: 'ready' }); }), resume);
-      return;
-    }
-    if (s.phase === 'open') {
+      if (i >= 0) this.plan(i, 350);
+      else this.limit(-1, resume);
+    } else if (s.phase === 'open') {
       // Bots need a moment to spot the card, so a quick player can beat them.
       const bots = s.first.who.filter(auto);
       const race = s.first.who.length > 1;
-      if (bots.length) {
-        const i = bots[Math.floor(Math.random() * bots.length)];
-        this.timer = setTimeout(() => this.autoMove(i), (race ? 2300 + Math.random() * 1700 : 2000) * this.speed);
-      } else if (this.timed) this.arm(() => this.autoMove(s.first.who[0]), resume);
-      return;
+      if (bots.length) this.plan(bots[Math.floor(Math.random() * bots.length)], race ? 2300 + Math.random() * 1700 : 2000);
+      else this.limit(s.first.who[0], resume);
+    } else if (s.phase !== 'over') {
+      if (auto(s.turn)) {
+        // Leave time to read what just happened.
+        const heavy = events.some(e => ['burn', 'take', 'shil', 'flip', 'blind', 'start'].includes(e.e));
+        this.plan(s.turn, Math.max(heavy ? 2000 : 1150, s.players.some((_, i) => owed(s, i)) ? DRAW_TIME : 0));
+      } else this.limit(s.turn, resume);
     }
-    const seat = s.turn;
-    if (auto(seat)) {
-      // Leave time to read what just happened.
-      const heavy = events.some(e => ['burn', 'take', 'shil', 'flip', 'blind', 'start'].includes(e.e));
-      this.timer = setTimeout(() => this.autoMove(seat), Math.max(heavy ? 2000 : 1150, s.players.some((_, i) => owed(s, i)) ? DRAW_TIME : 0) * this.speed);
-    } else if (this.timed) {
-      this.arm(() => this.autoMove(seat), resume);
-    }
+    this.wake(this.next ? this.next.at : null);
   }
 
-  arm(fn, resume) {
-    const ms = resume > 0 ? resume : TURN_LIMIT;
-    this.deadline = Date.now() + ms;
-    this.timer = setTimeout(fn, ms);
+  plan(seat, ms) { this.next = { at: Math.max(Date.now() + ms * this.speed, this.seats[seat].backBy || 0), seat }; }
+
+  // Online, a bot plays for anyone who takes too long.
+  limit(seat, resume) {
+    if (!this.timed) return;
+    this.deadline = Date.now() + (resume > 0 ? resume : TURN_LIMIT);
+    this.next = { at: this.deadline, seat };
+  }
+
+  fire() {
+    const n = this.next;
+    if (!n) return;
+    if (Date.now() < n.at) return this.wake(n.at);
+    this.next = null;
+    if (n.seat >= 0) this.autoMove(n.seat);
+    else this.state.players.forEach((p, k) => { if (!p.ready) this.act(k, { t: 'ready' }); });
   }
 
   autoMove(seat) {
@@ -118,7 +142,7 @@ export class Match {
   }
 
   stop() {
-    clearTimeout(this.timer);
+    this.wake(null);
     this.onUpdate = () => {};
   }
 }
