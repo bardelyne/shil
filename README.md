@@ -43,14 +43,17 @@ Then open http://localhost:8000. The tests are at http://localhost:8000/tests/.
 
 ## Online rooms
 
-The room runs in the host's browser, so the host has to keep the page open. Players connect directly to each other over WebRTC, which means they can see each other's IP address. [PeerJS](https://peerjs.com) and its free public server introduce them. If a player drops out, a bot plays for them until they come back. The host's browser deals the cards, so play with people you trust.
+A small server in `server/` runs the rooms on [Cloudflare Workers](https://developers.cloudflare.com/durable-objects/). It shuffles, deals and checks every move, and sends each player only their own hand and what is face up on the table, so nobody can find other cards by inspecting the page. If a player drops out, a bot plays for them until they come back. An empty room is deleted after 10 minutes.
+
+To run your own, connect this repository to a Worker in the Cloudflare dashboard with `server` as the root directory, or run `npx wrangler deploy` in that folder. Then put its address in `js/net.js` and your site's address in `server/worker.js`.
 
 ## Code
 
 - `js/engine.js`: the rules, with no screen or network code
 - `js/bot.js`: computer players, which see only what a player in their seat would see
 - `js/host.js`: runs a match for solo games and online rooms
-- `js/net.js`: online rooms
+- `js/net.js`: connects the page to an online room
+- `server/room.js`: an online room; `server/worker.js` runs it on Cloudflare
 - `js/ui.js`, `js/fx.js`: the table, the animations and the fire
 
 ## Credits

@@ -1,6 +1,7 @@
 import { FLIP, SHIL, MIN_PLAYERS, MAX_PLAYERS, LOSSES_TO_END, fits } from './engine.js';
 import { Match } from './host.js';
-import { HostRoom, GuestRoom, cleanCode, cleanName } from './net.js';
+import { OnlineRoom } from './net.js';
+import { cleanCode, cleanName } from './text.js';
 import { t, setLang, getLang, cardInfo, cardName, SPECIALS, store, botNames } from './i18n.js';
 import { sound, soundOn, toggleSound } from './sound.js';
 import { center, burst, wave, fire, smoke, implode, wisps, trail } from './fx.js';
@@ -22,7 +23,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 
 // ---------- state ----------
 let solo = null;         // Match when playing bots
-let room = null;         // HostRoom or GuestRoom when online
+let room = null;         // OnlineRoom when online
 let view = null;         // what this seat can see
 let picked = [];         // selected card ids
 let swapPick = null;     // hand card waiting to be traded
@@ -103,7 +104,7 @@ function resetTable() {
 
 // ---------- online ----------
 const roomEvents = {
-  lobby(list, you) {
+  lobby(list, you, host) {
     show('lobby');
     $('people').replaceChildren(...list.map((p, i) => {
       const li = el('li');
@@ -111,7 +112,6 @@ const roomEvents = {
       li.append(n, el('span', 'tag', i === you ? t('you') : p.kind === 'host' ? t('host') : p.kind === 'bot' ? t('bot') : ''));
       return li;
     }));
-    const host = you === 0;
     $('hostTools').hidden = !host;
     $('startRoom').hidden = !host;
     $('startRoom').disabled = list.length < MIN_PLAYERS;
@@ -133,6 +133,8 @@ async function goOnline(open) {
     resetTable();
     room = await open();
     $('roomCode').textContent = room.code;
+    // A reload keeps the code, so you can walk straight back in.
+    history.replaceState(null, '', '?room=' + room.code);
     msg.textContent = '';
   } catch (e) {
     room = null;
@@ -165,7 +167,8 @@ function onView(v, events) {
   render();
   play(events, from, before);
   if ((v.phase === 'play' || v.phase === 'open') && v.turn === v.you && (!before || before.turn !== v.you)) setTimeout(() => sound('turn'), 350);
-  if (v.phase === 'over' && !$('result').open) {
+  if (v.phase === 'over' && $('result').open) showResult(); // the host may have changed
+  else if (v.phase === 'over') {
     clearTimeout(resultTimer);
     resultTimer = setTimeout(showResult, events.length ? 2300 : 0);
   }
@@ -349,6 +352,7 @@ function renderHand(me) {
   const n = cards.length, fan = n > 1 && n <= 8;
   box.replaceChildren(...cards.map((c, i) => {
     const b = cardFace(c);
+    if (flying.has(c.id)) b.style.visibility = 'hidden';
     if (fan) {
       const k = i - (n - 1) / 2;
       b.style.rotate = `${k * Math.min(5, 20 / n)}deg`;
@@ -492,7 +496,8 @@ function snapshot(events, next) {
   return from;
 }
 
-// Flies a card in from another spot along an arc, turning as it goes.
+// Flies a card in from another spot along an arc. With `flip` it leaves face
+// down and turns over early, close to where it came from.
 function flyIn(node, a, { ms = 430, delay = 0, flip = false, spin = 0 } = {}) {
   const b = rect(node);
   if (!a || !b?.width) return null;
@@ -502,19 +507,39 @@ function flyIn(node, a, { ms = 430, delay = 0, flip = false, spin = 0 } = {}) {
   const rest = getComputedStyle(node).transform;
   const end = rest === 'none' ? '' : rest;
   const lift = Math.min(90, Math.hypot(dx, dy) * 0.22);
-  const turn = flip ? 180 : 0;
-  const anim = node.animate([
-    { transform: `perspective(900px) translate(${dx}px,${dy}px) scale(${s}) rotateY(${turn}deg) rotate(${spin}deg)`, offset: 0 },
-    { transform: `perspective(900px) translate(${dx * 0.42}px,${dy * 0.42 - lift}px) scale(${(s + 1.25) / 2}) rotateY(${turn * 0.45}deg) rotate(${spin * 0.4}deg)`, offset: 0.55 },
-    { transform: `perspective(900px) translate(0,0) scale(1) rotateY(0deg) rotate(0deg) ${end}`, offset: 1 },
-  ], { duration: ms, delay, easing: 'cubic-bezier(.35,.1,.3,1)', fill: 'backwards' });
-  // Show the back until the card has turned past its edge.
+  const at = (k, up, size, y, turn, offset) => ({ transform: `perspective(900px) translate(${dx * k}px,${dy * k - up}px) scale(${size}) rotateY(${y}deg) rotate(${turn}deg)`, offset });
+  const mid = (s + 1.25) / 2;
+  const path = flip
+    ? [at(1, 0, s, 0, spin, 0), at(0.86, lift * 0.7, mid, 90, spin * 0.7, 0.36), at(0.86, lift * 0.7, mid, -90, spin * 0.7, 0.36), at(0.6, lift, mid * 1.05, 0, spin * 0.4, 0.62)]
+    : [at(1, 0, s, 0, spin, 0), at(0.42, lift, mid, 0, spin * 0.4, 0.55)];
+  path.push({ transform: `perspective(900px) translate(0,0) scale(1) rotateY(0deg) rotate(0deg) ${end}`, offset: 1 });
+  const time = { duration: ms, delay, easing: 'cubic-bezier(.35,.1,.3,1)', fill: 'backwards' };
   if (flip) {
+    // The back shows until the card is edge-on, then the face.
     const back = `url(${BACK})`, face = getComputedStyle(node).backgroundImage;
-    node.animate([{ backgroundImage: back, offset: 0 }, { backgroundImage: back, offset: 0.5 }, { backgroundImage: face, offset: 0.5 }, { backgroundImage: face, offset: 1 }],
-      { duration: ms, delay, fill: 'backwards' });
+    node.animate([{ backgroundImage: back, offset: 0 }, { backgroundImage: back, offset: 0.36 }, { backgroundImage: face, offset: 0.36 }, { backgroundImage: face, offset: 1 }], time);
   }
-  return anim;
+  return node.animate(path, time);
+}
+
+// The hand scrolls, so it would cut off a card flying in. A stand-in makes the
+// trip above everything else while the real card waits unseen.
+const flying = new Set();
+function flyToHand(node, a, opts) {
+  const id = Number(node.dataset.id), r = rect(node), w = node.offsetWidth, h = node.offsetHeight;
+  const n = el('div', 'ghost');
+  n.style.cssText = `background-image:${node.style.backgroundImage.replaceAll('"', "'")};left:${r.left + (r.width - w) / 2}px;top:${r.top + (r.height - h) / 2}px;width:${w}px;height:${h}px;--tilt:${node.style.rotate || '0deg'}`;
+  document.body.append(n);
+  flying.add(id);
+  node.style.visibility = 'hidden';
+  const done = () => {
+    n.remove();
+    flying.delete(id);
+    const now = $('hand').querySelector(`[data-id="${id}"]`);
+    if (now) now.style.visibility = '';
+  };
+  const anim = flyIn(n, a, opts);
+  if (anim) anim.finished.then(done, done); else done();
 }
 
 function ghost(src, box, i = 0) {
@@ -638,7 +663,7 @@ function dealOut() {
         const slot = $('slots').children[round]?.lastElementChild;
         const mine = $('hand').children[round];
         if (slot) flyIn(slot, stock, { delay, flip: true, ms: 520 });
-        if (mine) flyIn(mine, stock, { delay: delay + 480, flip: true, ms: 560 });
+        if (mine) flyToHand(mine, stock, { delay: delay + 480, flip: true, ms: 560 });
       } else {
         const mini = seatNode(i)?.querySelectorAll('.mini')[round];
         if (mini) flyIn(mini, stock, { delay, flip: true, ms: 480, spin: 40 });
@@ -651,9 +676,9 @@ function dealOut() {
 // Cards picked up from the stock turn over on their way to your hand.
 function drawCards(before) {
   const had = new Set([...before.hand, ...before.players[before.you].up].map(c => c.id));
-  const stock = rect($('stock'));
+  const stock = rect($('stock').querySelector('.card')) || rect($('stock'));
   [...$('hand').children].filter(n => !had.has(Number(n.dataset.id)))
-    .forEach((n, i) => flyIn(n, stock, { delay: 140 + i * 110, flip: true, ms: 520 }));
+    .forEach((n, i) => flyToHand(n, stock, { delay: 120 + i * 150, flip: true, ms: 820 }));
 }
 
 // Cards going from the stock to another player.
@@ -724,7 +749,9 @@ function play(events, from, before) {
       const node = $('pile').querySelector(`[data-id="${c.id}"]`);
       if (!node) return;
       trail(node, 420 + i * 70, c.v === 9 ? 'ghost' : 'ember');
-      const a = flyIn(node, from[c.id], { delay: i * 70, spin: -16 + i * 8 });
+      // Cards nobody could see before turn over on their way to the pile.
+      const flip = played.zone === 'down' || (played.zone === 'hand' && played.p !== view.you);
+      const a = flyIn(node, from[c.id], { delay: i * 70, spin: -16 + i * 8, flip, ms: flip ? 600 : 430 });
       if (i === played.cards.length - 1) landed(a, c.v);
     });
     const v = played.cards[0].v;
@@ -812,13 +839,13 @@ function showResult() {
 
 // ---------- wiring ----------
 $('solo').onclick = startSolo;
-$('create').onclick = () => goOnline(() => HostRoom.open(myName() || t('host'), roomEvents));
+$('create').onclick = () => goOnline(() => OnlineRoom.create(myName() || t('host'), roomEvents));
 $('joinForm').onsubmit = e => {
   e.preventDefault();
   const code = cleanCode($('code').value);
   $('code').value = code;
   if (code.length !== 5) { $('netMsg').textContent = t('noRoom'); return; }
-  goOnline(() => GuestRoom.join(code, myName(), roomEvents));
+  goOnline(() => OnlineRoom.join(code, myName(), roomEvents));
 };
 $('copy').onclick = async () => {
   const url = `${location.origin}${location.pathname}?room=${room.code}`;
@@ -844,7 +871,6 @@ document.addEventListener('keydown', e => {
   if (e.key !== 'Enter' || $('game').hidden || !view || document.querySelector('dialog[open]')) return;
   if (picked.length && myTurn() && e.target.closest?.('.card')) { e.preventDefault(); playPicked(); }
 });
-addEventListener('beforeunload', e => { if (room?.isHost && room.match) e.preventDefault(); });
 
 for (let v = 0; v <= SHIL; v++) new Image().src = art(v);
 for (const src of [BACK, 'assets/hand.webp']) new Image().src = src;
