@@ -20,7 +20,19 @@
 <h1 class="sr">Shil! شيل!</h1>
 
 <main id="home" class="screen">
-  <img class="cover" src="assets/cover.webp" width="864" height="1152" alt="شيل! two dark hands around a burning ring of cards">
+  <div class="frame" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+  <div class="stage" id="stage" dir="ltr" aria-hidden="true">
+    <div class="layer deep"><div class="orbit" id="orbit"></div></div>
+    <div class="layer mid">
+      <img class="outer" src="assets/ring-outer.webp" alt="">
+      <img class="inner" src="assets/ring-inner.webp" alt="">
+    </div>
+    <div class="layer near" id="heart"><img class="emblem" src="assets/emblem.webp" alt=""><img class="emblem flicker" src="assets/emblem.webp" alt=""></div>
+    <div class="layer top">
+      <div class="grip upper"><img src="assets/hand.webp" alt=""></div>
+      <div class="grip lower"><img src="assets/hand.webp" alt=""></div>
+    </div>
+  </div>
   <div class="menu">
     <p class="tagline" data-t="tagline"></p>
     <label class="field"><span data-t="yourName"></span><input id="name" maxlength="14" autocomplete="nickname"></label>

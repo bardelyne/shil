@@ -4,6 +4,8 @@ import { OnlineRoom } from './net.js';
 import { cleanCode, cleanName } from './text.js';
 import { t, setLang, getLang, cardInfo, cardName, SPECIALS, store, botNames } from './i18n.js';
 import { sound, soundOn, toggleSound } from './sound.js';
+import { makeDrag } from './drag.js';
+import { buildHome } from './home.js';
 import { center, burst, wave, fire, smoke, implode, wisps, trail } from './fx.js';
 
 const $ = id => document.getElementById(id);
@@ -53,7 +55,11 @@ function renderCounts() {
     const b = el('button', 'count', n);
     b.type = 'button';
     b.setAttribute('aria-pressed', n === soloPlayers);
-    b.onclick = () => { soloPlayers = n; store.write('shil-players', n); renderCounts(); };
+    b.onclick = () => {
+      soloPlayers = n;
+      store.write('shil-players', n);
+      for (const o of $('counts').children) o.setAttribute('aria-pressed', o === b);
+    };
     return b;
   }));
 }
@@ -96,6 +102,7 @@ function startSolo() {
 }
 
 function resetTable() {
+  drag.cancel(); dropped.clear(); trade = null;
   view = null; picked = []; swapPick = null;
   clearTimeout(resultTimer);
   $('banner').textContent = '';
@@ -161,11 +168,14 @@ function onView(v, events) {
   view = v;
   if (events.some(e => e.e === 'deal')) resetForDeal();
   const mine = [...v.hand, ...v.players[v.you].up].map(c => c.id);
+  drag.settle(d => (d.kind === 'swap' ? v.players[v.you].up.some(c => c.id === trade?.hand) : d.kind === 'blind' ? v.players[v.you].downN < d.downN : !mine.includes(d.keys[0])));
   picked = picked.filter(id => mine.includes(id));
   if (!v.hand.some(c => c.id === swapPick)) swapPick = null;
   turnEnds = v.timeLeft ? Date.now() + v.timeLeft : 0;
   render();
+  showTrade();
   play(events, from, before);
+  dropped.clear();
   if ((v.phase === 'play' || v.phase === 'open') && v.turn === v.you && (!before || before.turn !== v.you)) setTimeout(() => sound('turn'), 350);
   if (v.phase === 'over' && $('result').open) showResult(); // the host may have changed
   else if (v.phase === 'over') {
@@ -321,17 +331,18 @@ function renderSlots(me) {
         b.classList.toggle('hint', swapPick !== null);
         b.onclick = () => {
           if (swapPick === null) return say(t('swapHint'));
-          const hand = swapPick; swapPick = null;
-          send({ t: 'swap', hand, up: up.id });
-          sound('play');
+          swapCards(swapPick, up.id);
         };
       } else setupPick(b, up, z === 'up');
+      if (drag.held.has(up.id)) b.style.visibility = 'hidden';
       s.append(b);
     } else if (me.downN > c) {
       const live = z === 'down' && myTurn() && view.phase === 'play';
       const b = cardBack(live ? 'button' : 'div');
       if (live) {
         b.classList.add('hint');
+        b.dataset.down = c;
+        if (drag.held.has('down' + c)) b.style.visibility = 'hidden';
         b.setAttribute('aria-label', t('blindHint'));
         b.onclick = () => send({ t: 'blind', i: c });
       }
@@ -352,7 +363,7 @@ function renderHand(me) {
   const n = cards.length, fan = n > 1 && n <= 8;
   box.replaceChildren(...cards.map((c, i) => {
     const b = cardFace(c);
-    if (flying.has(c.id)) b.style.visibility = 'hidden';
+    if (flying.has(c.id) || drag.held.has(c.id)) b.style.visibility = 'hidden';
     if (fan) {
       const k = i - (n - 1) / 2;
       b.style.rotate = `${k * Math.min(5, 20 / n)}deg`;
@@ -365,7 +376,105 @@ function renderHand(me) {
     } else setupPick(b, c, true);
     return b;
   }));
+  fitHand();
 }
+// A hand too wide for the screen scrolls sideways, so only upward drags lift a card.
+const fitHand = () => $('hand').classList.toggle('long', $('hand').scrollWidth > $('hand').clientWidth + 1);
+addEventListener('resize', fitHand);
+
+// ---------- trading and dragging ----------
+const dropped = new Map();   // where cards were let go, so they fly on from there
+let trade = null;            // two cards changing places, and where each one was
+
+function swapCards(hand, up, handBox, upBox) {
+  const node = id => $('mine').querySelector(`[data-id="${id}"]`);
+  swapPick = null;
+  trade = { hand, up, handBox: handBox || rect(node(hand)), upBox: upBox || rect(node(up)) };
+  send({ t: 'swap', hand, up });
+  sound('play');
+}
+
+function showTrade() {
+  if (!trade) return;
+  const { hand, up, handBox, upBox } = trade;
+  if (!view.players[view.you].up.some(c => c.id === hand)) return;
+  trade = null;
+  if (still()) return;
+  const laid = $('slots').querySelector(`[data-id="${hand}"]`), taken = $('hand').querySelector(`[data-id="${up}"]`);
+  if (laid) flyIn(laid, handBox, { ms: 260 });
+  if (taken) flyToHand(taken, upBox, { ms: 380 });
+}
+
+const cardById = id => [...view.hand, ...view.players[view.you].up].find(c => c.id === id);
+const canThrow = d => {
+  if (!myTurn() || view.owe) return false;
+  if (d.kind === 'blind') return view.phase === 'play' && zone() === 'down';
+  const c = cardById(d.keys[0]);
+  return !!c && (view.phase === 'open' ? c.v === view.first.v : view.phase === 'play' && fits(c.v, view.value));
+};
+
+function whyNot(d) {
+  const c = cardById(d.keys[0]);
+  if (view.owe) return t('drawFirst');
+  if (!myTurn()) return view.turn >= 0 ? t('turnOf', view.players[view.turn].name) : '';
+  if (view.phase === 'open') return t('openHint', view.first.v);
+  const info = c && cardInfo(c.v);
+  return info ? `${info[0]}: ${info[1]}` : $('need').textContent.split(' · ')[0];
+}
+
+const drag = makeDrag($('mine'), {
+  grab(node) {
+    if (!view || view.phase === 'over' || view.phase === 'target') return null;
+    if (node.dataset.down) {
+      const i = Number(node.dataset.down);
+      return { kind: 'blind', keys: ['down' + i], faces: [BACK], i, downN: view.players[view.you].downN };
+    }
+    const id = Number(node.dataset.id), c = cardById(id);
+    if (!c) return null;
+    const row = $('hand').contains(node) ? 'hand' : 'up';
+    if (view.phase === 'swap') return view.players[view.you].ready ? null : { kind: 'swap', keys: [id], faces: [art(c.v)], row };
+    if (row !== zone()) return null;
+    // A picked card brings the others picked with it.
+    const ids = picked.includes(id) ? [id, ...picked.filter(x => x !== id)] : [id];
+    return { kind: 'play', keys: ids, faces: ids.map(x => art(cardById(x).v)) };
+  },
+  aim(d, { x, y, box }) {
+    if (d.kind !== 'swap') {
+      const r = rect($('ring').parentElement);
+      const inside = x > r.left && x < r.right && y > r.top - 20 && y < Math.min(r.bottom, rect($('mine')).top + 20);
+      return inside ? { pile: true, ok: canThrow(d) } : null;
+    }
+    // The nearest card of the other row, if the dragged card is close enough to it.
+    const at = center(box);
+    let best = null;
+    for (const n of $(d.row === 'hand' ? 'slots' : 'hand').querySelectorAll('button.card')) {
+      const r = rect(n), c = center(r);
+      const far = Math.min(Math.hypot(c.x - at.x, c.y - at.y), Math.hypot(c.x - x, c.y - y));
+      if (far < r.height * 0.75 && (!best || far < best.far)) best = { far, id: Number(n.dataset.id), ok: true };
+    }
+    return best;
+  },
+  over(d, spot) {
+    $('ring').classList.toggle('open', !!d && d.kind !== 'swap' && canThrow(d));
+    $('ring').classList.toggle('drop', !!spot?.pile && spot.ok);
+    for (const n of $('mine').querySelectorAll('.card')) n.classList.toggle('drop', !!spot?.id && Number(n.dataset.id) === spot.id);
+  },
+  drop(d, spot, boxes) {
+    if (!spot || !view) return false;
+    if (d.kind === 'swap') {
+      if (view.phase !== 'swap' || view.players[view.you].ready) return false;
+      if (d.row === 'hand') swapCards(d.keys[0], spot.id, boxes[0]);
+      else swapCards(spot.id, d.keys[0], null, boxes[0]);
+      return true;
+    }
+    if (!canThrow(d)) { const why = whyNot(d); if (why) say(why, 3200); return false; }
+    if (d.kind === 'blind') { dropped.set('blind', boxes[0]); send({ t: 'blind', i: d.i }); return true; }
+    d.keys.forEach((id, i) => dropped.set(id, boxes[i]));
+    send({ t: 'play', ids: d.keys });
+    return true;
+  },
+  home: key => $('mine').querySelector(typeof key === 'string' ? `[data-down="${key.slice(4)}"]` : `[data-id="${key}"]`),
+});
 
 function setupPick(b, c, inZone) {
   const opening = view.phase === 'open';
@@ -485,12 +594,12 @@ const still = () => calm.matches || document.hidden;
 
 // Where the cards of a play came from, measured before the table is redrawn.
 function snapshot(events, next) {
-  const from = {};
+  const from = { blind: dropped.get('blind') };
   if (!view || still()) return from;
   for (const e of events) {
     if (e.e !== 'play') continue;
     for (const c of e.cards) {
-      from[c.id] = (e.p === next.you && rect($('mine').querySelector(`[data-id="${c.id}"]`))) || seatRect(e.p);
+      from[c.id] = (e.p === next.you && (dropped.get(c.id) || (e.zone === 'down' && dropped.get('blind')))) || (e.p === next.you && rect($('mine').querySelector(`[data-id="${c.id}"]`))) || seatRect(e.p);
     }
   }
   return from;
@@ -536,7 +645,7 @@ function flyToHand(node, a, opts) {
     n.remove();
     flying.delete(id);
     const now = $('hand').querySelector(`[data-id="${id}"]`);
-    if (now) now.style.visibility = '';
+    if (now && !drag.held.has(id)) now.style.visibility = '';
   };
   const anim = flyIn(n, a, opts);
   if (anim) anim.finished.then(done, done); else done();
@@ -783,7 +892,7 @@ function play(events, from, before) {
 
   if (blind && !blind.ok) {
     const n = ghost(art(blind.card.v), pileBox(), 1);
-    flyIn(n, seatRect(blind.p), { flip: true, ms: 620 });
+    flyIn(n, from.blind || seatRect(blind.p), { flip: true, ms: 620 });
     setTimeout(() => n.remove(), 1100);
     sweep(take.n, take.p, { delay: 1100 });
   } else if (take) sweep(take.n, take.p);
@@ -874,6 +983,8 @@ document.addEventListener('keydown', e => {
 
 for (let v = 0; v <= SHIL; v++) new Image().src = art(v);
 for (const src of [BACK, 'assets/hand.webp']) new Image().src = src;
+
+buildHome(art, BACK, Array.from({ length: SHIL + 1 }, (_, v) => v));
 
 $('name').value = store.read('shil-name') || '';
 setLang(getLang());

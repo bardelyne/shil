@@ -55,6 +55,7 @@ To run your own, connect this repository to a Worker in the Cloudflare dashboard
 - `js/net.js`: connects the page to an online room
 - `server/room.js`: an online room; `server/worker.js` runs it on Cloudflare
 - `js/ui.js`, `js/fx.js`: the table, the animations and the fire
+- `js/home.js`: the moving home page; `js/drag.js`: dragging cards
 
 ## Credits
 

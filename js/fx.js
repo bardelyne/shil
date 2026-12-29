@@ -122,6 +122,15 @@ export function fire(r, seconds = 1.1, strength = 1) {
   }, 34);
 }
 
+// Small flames and sparks rising off a glowing ring.
+export function ringFire({ x, y }, radius, heat = 1) {
+  for (let i = 0; i < heat; i++) {
+    const a = R(0, 6.283), px = x + Math.cos(a) * radius, py = y + Math.sin(a) * radius;
+    add({ s: 'flame', x: px, y: py, vx: R(-8, 8), vy: R(-0.75, -0.3) * radius, size: R(0.2, 0.42) * radius, grow: -0.2 * radius, life: R(0.45, 0.95), sway: 14, alpha: 0.7 });
+    if (Math.random() < 0.25) add({ s: 'ember', x: px, y: py, vx: Math.cos(a) * R(6, 34), vy: R(-90, -30), size: R(3, 8), life: R(1, 2.4), sway: 26 });
+  }
+}
+
 export function smoke(r, n = 8) {
   for (let i = 0; i < n; i++) {
     add({ s: 'smoke', x: r.left + R(0, 1) * r.width, y: r.top + R(0.2, 0.9) * r.height, vx: R(-24, 24), vy: R(-70, -22), size: R(50, 120), grow: 46, life: R(1.1, 2.2), alpha: 0.9 });
