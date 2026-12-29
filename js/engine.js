@@ -6,6 +6,8 @@ export const SHIL = 15;
 export const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = 6;
 export const LOSSES_TO_END = 3;
+export const HAND = 3;
+export const FORGOT = 3; // cards drawn by a player who forgot to draw
 
 // Four copies of each of the 16 cards. Six players need 54 for the deal.
 export const COPIES = 4;
@@ -47,7 +49,7 @@ export function newRound(seats, rnd = Math.random) {
   const stock = shuffle(buildDeck(), rnd);
   const players = seats.map(() => ({
     down: stock.splice(0, 3), up: stock.splice(0, 3), hand: stock.splice(0, 3),
-    ready: false, out: false,
+    ready: false, out: false, due: false,
   }));
   return { phase: 'swap', players, stock, pile: [], burned: 0, turn: -1, dir: 1, order: [], loser: -1 };
 }
@@ -70,16 +72,34 @@ function step(s, from, steps) {
   return i;
 }
 
-function refill(s, p) {
-  while (p.hand.length < 3 && s.stock.length) p.hand.push(s.stock.pop());
+// How many cards a player still has to draw after their last play.
+export function owed(s, seat) {
+  const p = s.players[seat];
+  if (!p.due || p.out || (s.phase !== 'play' && s.phase !== 'target')) return 0;
+  return Math.max(0, Math.min(HAND - p.hand.length, s.stock.length));
 }
 
-function firstPlayer(s, rnd) {
+function draw(s, seat, n) {
+  const p = s.players[seat];
+  n = Math.min(n, s.stock.length);
+  for (let i = 0; i < n; i++) p.hand.push(s.stock.pop());
+  p.due = false;
+  return n;
+}
+
+// Everyone holding the lowest number. The first of them to throw it starts.
+function open(s, rnd) {
   for (let v = 1; v <= 13; v++) {
     const who = s.players.map((p, i) => (p.hand.some(c => c.v === v) ? i : -1)).filter(i => i >= 0);
-    if (who.length) return { p: who[Math.floor(rnd() * who.length)], v };
+    if (!who.length) continue;
+    s.phase = 'open';
+    s.first = { v, who };
+    s.turn = who.length === 1 ? who[0] : -1;
+    return { e: 'start', p: s.turn, v, who };
   }
-  return { p: Math.floor(rnd() * s.players.length), v: null };
+  s.phase = 'play';
+  s.turn = Math.floor(rnd() * s.players.length);
+  return { e: 'start', p: s.turn, v: null, who: [s.turn] };
 }
 
 // Ends the move: retire the player if they are empty, then pass the turn.
@@ -113,10 +133,10 @@ function land(s, seat, cards, ev) {
   const p = s.players[seat];
   const v = cards[0].v;
   const before = pileValue(s.pile);
+  p.due = true;
 
   if (v === SHIL) {
     s.burned += cards.length;
-    refill(s, p);
     if (!s.pile.length) return finish(s, seat, ev);
     const others = s.players.map((q, i) => i).filter(i => i !== seat && !s.players[i].out);
     if (others.length === 1) return dump(s, seat, others[0], ev);
@@ -130,12 +150,10 @@ function land(s, seat, cards, ev) {
       if (s.pile.length > 1) s.pile.push(s.pile.shift());
     }
     ev.push({ e: 'flip', p: seat, card: s.pile[s.pile.length - 1] });
-    refill(s, p);
     return finish(s, seat, ev);
   }
 
   s.pile.push(...cards);
-  refill(s, p);
 
   if (v === 8) {
     burn(s, seat, ev, 'burn');
@@ -186,16 +204,41 @@ function takePile(s, seat) {
 export function canTake(s, seat) {
   const p = s.players[seat];
   const zone = zoneOf(p);
-  if (zone === 'down' || !s.pile.length) return false;
+  if (zone === 'down' || !s.pile.length || owed(s, seat)) return false;
   const value = pileValue(s.pile);
   return !p[zone].some(c => fits(c.v, value));
 }
 
 // Applies one action for one seat. Returns a list of public events,
 // or null when the action is not allowed (the state is then unchanged).
-export function act(s, seat, a, rnd = Math.random) {
+// `spare` lists seats that get a normal draw instead of the penalty, for when
+// the next player was too quick to give them a fair chance.
+export function act(s, seat, a, rnd = Math.random, spare = null) {
+  if (!s.players[seat] || !a || typeof a !== 'object') return null;
+
+  if (a.t === 'draw') {
+    const n = owed(s, seat);
+    return n ? [{ e: 'draw', p: seat, n: draw(s, seat, n) }] : null;
+  }
+
+  const late = s.players.map((_, i) => i).filter(i => i !== seat && owed(s, i));
+  const ev = move(s, seat, a, rnd);
+  if (!ev || s.phase === 'over') return ev;
+  // Someone else has played, so anyone who had not drawn yet forgot to.
+  for (const i of late) {
+    if (spare?.has(i)) {
+      const n = owed(s, i);
+      if (n) ev.push({ e: 'draw', p: i, n: draw(s, i, n) });
+    } else {
+      const n = draw(s, i, FORGOT);
+      if (n) ev.push({ e: 'forgot', p: i, n });
+    }
+  }
+  return ev;
+}
+
+function move(s, seat, a, rnd) {
   const p = s.players[seat];
-  if (!p || !a || typeof a !== 'object') return null;
   const ev = [];
 
   if (s.phase === 'swap') {
@@ -211,12 +254,18 @@ export function act(s, seat, a, rnd = Math.random) {
     p.ready = true;
     ev.push({ e: 'ready', p: seat });
     if (s.players.every(q => q.ready)) {
-      const first = firstPlayer(s, rnd);
-      s.phase = 'play';
-      s.turn = first.p;
-      ev.push({ e: 'start', p: first.p, v: first.v });
+      ev.push(open(s, rnd));
     }
     return ev;
+  }
+
+  if (s.phase === 'open') {
+    if (a.t !== 'play' || !s.first.who.includes(seat) || !Array.isArray(a.ids) || !a.ids.length) return null;
+    const cards = p.hand.filter(c => a.ids.includes(c.id));
+    if (cards.length !== a.ids.length || cards.some(c => c.v !== s.first.v)) return null;
+    s.phase = 'play';
+    s.turn = seat;
+    if (s.first.who.length > 1) ev.push({ e: 'fastest', p: seat });
   }
 
   if (s.turn !== seat) return null;
@@ -227,7 +276,8 @@ export function act(s, seat, a, rnd = Math.random) {
     dump(s, seat, t, ev);
     return ev;
   }
-  if (s.phase !== 'play') return null;
+  // Draw first when it is your turn again.
+  if (s.phase !== 'play' || owed(s, seat)) return null;
 
   const zone = zoneOf(p);
 
@@ -285,6 +335,8 @@ export function viewFor(s, seat) {
     order: s.order.slice(),
     loser: s.loser,
     hand: s.players[seat] ? s.players[seat].hand.slice() : [],
+    first: s.phase === 'open' ? s.first : null,
+    owe: s.players[seat] ? owed(s, seat) : 0,
     canTake: s.phase === 'play' && s.turn === seat && canTake(s, seat),
     players: s.players.map(p => ({
       handN: p.hand.length, up: p.up.slice(), downN: p.down.length, ready: p.ready, out: p.out,

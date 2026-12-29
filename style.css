@@ -153,6 +153,8 @@ input {
 .stack { display: grid; justify-items: center; font-size: 13px; color: var(--dust); }
 .stack b { font: 800 20px/1.3 var(--display); color: var(--bone); }
 .stack.empty { opacity: .5; }
+.stack.draw { background: none; border: 0; padding: 0; color: var(--ember); }
+.stack.draw .card { animation: beckon .55s infinite alternate; outline: 2px solid var(--ember); }
 .ash .card { filter: grayscale(1) brightness(.55); }
 .need, .banner { position: absolute; left: 50%; translate: -50% 0; text-align: center; pointer-events: none; }
 .need { bottom: -5%; z-index: 3; padding: 3px 14px; border-radius: 6px; background: rgb(11 13 17 / .88); border: 1px solid var(--edge); font: 600 16px/1.5 var(--display); white-space: nowrap; }

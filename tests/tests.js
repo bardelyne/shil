@@ -1,5 +1,5 @@
 // Open tests/index.html through any local web server to run these.
-import { FLIP, SHIL, buildDeck, newRound, act, fits, pileValue, viewFor, cardsLeft } from '../js/engine.js';
+import { FLIP, SHIL, buildDeck, newRound, act, owed, fits, pileValue, viewFor, cardsLeft } from '../js/engine.js';
 import { botMove } from '../js/bot.js';
 
 const lines = [];
@@ -55,11 +55,22 @@ test('5 goes on lower numbers and must be answered with 5 or less', () => {
 test('see-through shows the card beneath, or counts as 9 alone', () => {
   eq([pileValue([C(9)]), pileValue([C(12), C(9)]), pileValue([C(5), C(9), C(9)])], [9, 12, 5]);
 });
-test('the lowest card in hand starts', () => {
+test('the lowest card in hand is thrown first', () => {
   const s = table([[4, 6, 7], [0, 3, 9], [8, 11, 12]], [], { phase: 'swap', turn: -1 });
   s.players.forEach(p => { p.ready = false; });
   act(s, 0, { t: 'ready' }); act(s, 1, { t: 'ready' });
-  eq(act(s, 2, { t: 'ready' }).pop(), { e: 'start', p: 1, v: 3 });
+  eq(act(s, 2, { t: 'ready' }).pop(), { e: 'start', p: 1, v: 3, who: [1] });
+  eq([play(s, 0, 4), play(s, 1, 9)], [null, null], 'only the 3 may be thrown');
+  play(s, 1, 3); eq([s.phase, s.turn, s.pile.length], ['play', 2, 1]);
+});
+test('a tie for the lowest goes to whoever throws first', () => {
+  const s = table([[4, 6], [2, 9], [2, 11], [5]], [], { phase: 'swap', turn: -1 });
+  s.players.forEach(p => { p.ready = false; });
+  [0, 1, 2, 3].forEach(i => act(s, i, { t: 'ready' }));
+  eq([s.phase, s.turn, s.first], ['open', -1, { v: 2, who: [1, 2] }]);
+  eq(play(s, 0, 4), null);
+  eq(play(s, 2, 2)[0], { e: 'fastest', p: 2 });
+  eq(play(s, 1, 2), null, 'too late'); eq(s.turn, 3);
 });
 test('swap moves cards only before you are ready', () => {
   const s = newRound([0, 0]);
@@ -69,11 +80,25 @@ test('swap moves cards only before you are ready', () => {
   act(s, 0, { t: 'ready' });
   eq(act(s, 0, { t: 'swap', hand: u, up: h }), null);
 });
-test('refill goes back to 3 and never above', () => {
+test('you draw by hand, back to 3 and never above', () => {
   const s = table([[4, 4, 6], [1]], [2], { stock: [10, 11, 12, 13].map(C) });
-  play(s, 0, 4, 2); eq([s.players[0].hand.length, s.stock.length], [3, 2]);
+  play(s, 0, 4, 2); eq([s.players[0].hand.length, owed(s, 0)], [1, 2]);
+  act(s, 0, { t: 'draw' }); eq([s.players[0].hand.length, s.stock.length], [3, 2]);
+  eq(act(s, 0, { t: 'draw' }), null, 'only once');
   const t = table([[4, 5, 6, 7, 7], [1]], [2], { stock: [10].map(C) });
-  play(t, 0, 4); eq([t.players[0].hand.length, t.stock.length], [4, 1]);
+  play(t, 0, 4); eq([owed(t, 0), act(t, 0, { t: 'draw' })], [0, null]);
+});
+test('forgetting to draw costs 3 cards once the next player plays', () => {
+  const make = () => { const s = table([[4, 6, 7], [5, 5, 9], [1]], [2], { stock: [10, 11, 12, 13, 1].map(C) }); play(s, 0, 4); return s; };
+  const s = make(); eq(play(s, 1, 9).pop(), { e: 'forgot', p: 0, n: 3 });
+  eq([s.players[0].hand.length, owed(s, 0), owed(s, 1)], [5, 0, 1]);
+  const d = make(); act(d, 0, { t: 'draw' }); play(d, 1, 9); eq(d.players[0].hand.length, 3);
+  const g = make(); act(g, 1, { t: 'play', ids: [g.players[1].hand[2].id] }, Math.random, new Set([0])); eq(g.players[0].hand.length, 3, 'spared');
+  const bad = make(); eq(act(bad, 1, { t: 'play', ids: [999] }), null); eq(owed(bad, 0), 1, 'a refused move costs nothing');
+});
+test('on another turn in a row you draw first', () => {
+  const s = table([[8, 6, 7], [1]], [2], { stock: [10, 11].map(C) }); play(s, 0, 8);
+  eq([s.turn, play(s, 0, 6)], [0, null]); act(s, 0, { t: 'draw' }); eq(!!play(s, 0, 6), true);
 });
 test('different numbers cannot be played together', () => {
   const s = table([[4, 6], [1]], [2]);
@@ -160,10 +185,11 @@ test('3000 bot games finish with every card accounted for', () => {
     const s = newRound(Array(n).fill(0), rnd);
     let moves = 0;
     while (s.phase !== 'over') {
-      const seat = s.phase === 'swap' ? s.players.findIndex(p => !p.ready) : s.turn;
+      const seat = s.phase === 'swap' ? s.players.findIndex(p => !p.ready) : s.phase === 'open' ? s.first.who[Math.floor(rnd() * s.first.who.length)] : s.turn;
       if (s.players[seat].out) throw new Error(`game ${g}: turn went to a finished player`);
       const a = botMove(viewFor(s, seat), rnd);
       if (!act(s, seat, a, rnd)) throw new Error(`game ${g}: bot tried ${JSON.stringify(a)} in ${s.phase}`);
+      if (owed(s, seat) && rnd() < 0.8) act(s, seat, { t: 'draw' }); // sometimes forgets
       const total = s.stock.length + s.pile.length + s.burned + s.players.reduce((t, p) => t + cardsLeft(p), 0);
       if (total !== 64) throw new Error(`game ${g}: ${total} cards`);
       if (++moves > 5000) throw new Error(`game ${g} with ${n} players never ends`);

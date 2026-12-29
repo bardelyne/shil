@@ -60,7 +60,7 @@ function renderCounts() {
 function renderRules() {
   const body = $('rulesBody');
   body.replaceChildren();
-  for (const k of ['r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'r8']) {
+  for (const k of ['r1', 'r2', 'r9', 'r3', 'r10', 'r4', 'r5', 'r6', 'r8']) {
     body.append(el('h3', '', t(k)), el('p', '', t(k + 't')));
   }
   const list = el('ul', 'specials');
@@ -164,7 +164,7 @@ function onView(v, events) {
   turnEnds = v.timeLeft ? Date.now() + v.timeLeft : 0;
   render();
   play(events, from, before);
-  if (v.phase === 'play' && v.turn === v.you && (!before || before.turn !== v.you)) setTimeout(() => sound('turn'), 350);
+  if ((v.phase === 'play' || v.phase === 'open') && v.turn === v.you && (!before || before.turn !== v.you)) setTimeout(() => sound('turn'), 350);
   if (v.phase === 'over' && !$('result').open) {
     clearTimeout(resultTimer);
     resultTimer = setTimeout(showResult, events.length ? 2300 : 0);
@@ -192,7 +192,8 @@ function cardBack(tag = 'div') {
   return b;
 }
 
-const myTurn = () => view.turn === view.you;
+const racing = () => view.phase === 'open' && view.first.who.length > 1;
+const myTurn = () => view.turn === view.you || (view.phase === 'open' && view.first.who.includes(view.you));
 const zone = () => (view.hand.length ? 'hand' : view.players[view.you].up.length ? 'up' : 'down');
 
 function render() {
@@ -229,7 +230,7 @@ function renderOpponents() {
     const s = el(can ? 'button' : 'div', 'seat');
     s.dataset.seat = i;
     if (can) { s.classList.add('target'); s.onclick = () => send({ t: 'target', target: i }); }
-    if (view.turn === i) s.classList.add('turn');
+    if (view.turn === i || (racing() && view.first.who.includes(i))) s.classList.add('turn');
     if (p.out) s.classList.add('gone');
     const head = el('div', 'seat-head');
     const nm = el('span', 'who', p.name); nm.dir = 'auto';
@@ -258,8 +259,8 @@ function renderOpponents() {
   box.replaceChildren(...seats);
 }
 
-function stack(n, label) {
-  const d = el('div', 'stack');
+function stack(n, label, tag = 'div') {
+  const d = el(tag, 'stack');
   if (n) d.append(cardBack());
   d.append(el('b', '', n), el('span', '', label));
   if (!n) d.classList.add('empty');
@@ -267,7 +268,13 @@ function stack(n, label) {
 }
 
 function renderCenter() {
-  $('stock').replaceChildren(stack(view.stock, t('stock')));
+  const stock = stack(view.stock, t('stock'), view.owe ? 'button' : 'div');
+  if (view.owe) {
+    stock.classList.add('draw');
+    stock.setAttribute('aria-label', t('draw', view.owe));
+    stock.onclick = drawNow;
+  }
+  $('stock').replaceChildren(stock);
   $('burned').replaceChildren(stack(view.burned, t('burned')));
   $('burned').classList.add('ash');
   const tilt = id => ((id * 37) % 17) - 8;
@@ -278,7 +285,7 @@ function renderCenter() {
   }));
   const need = $('need');
   need.dir = 'auto';
-  if (view.phase === 'swap' || view.phase === 'over') need.textContent = '';
+  if (['swap', 'open', 'over'].includes(view.phase)) need.textContent = '';
   else {
     const v = view.value;
     need.textContent = v === null || v === 0 ? t('anything') : v === 5 ? t('orLess') : t('orMore', v);
@@ -340,8 +347,15 @@ function renderHand(me) {
 }
 
 function setupPick(b, c, inZone) {
-  const live = inZone && myTurn() && view.phase === 'play';
-  const ok = live && fits(c.v, view.value);
+  const opening = view.phase === 'open';
+  const live = inZone && myTurn() && (opening || (view.phase === 'play' && !view.owe));
+  const ok = live && (opening ? c.v === view.first.v : fits(c.v, view.value));
+  if (ok && racing()) {
+    // No time to select and confirm in a race: one tap throws it.
+    b.classList.add('hint');
+    b.onclick = () => send({ t: 'play', ids: [c.id] });
+    return;
+  }
   b.classList.toggle('dim', live && !ok);
   b.classList.toggle('picked', picked.includes(c.id));
   b.setAttribute('aria-pressed', picked.includes(c.id));
@@ -351,6 +365,7 @@ function setupPick(b, c, inZone) {
 
 function pick(c, ok) {
   const info = cardInfo(c.v);
+  if (!ok && view.owe) { say(t('drawFirst')); return; }
   if (!ok) { if (info) say(`${info[0]}: ${info[1]}`, 3500); return; }
   const all = [...view.hand, ...view.players[view.you].up];
   const first = all.find(x => x.id === picked[0]);
@@ -359,6 +374,8 @@ function pick(c, ok) {
   else picked = [c.id];
   render();
 }
+
+const drawNow = () => send({ t: 'draw' });
 
 function playPicked() {
   if (!picked.length) return;
@@ -377,6 +394,15 @@ function renderActs(me) {
     if (!me.ready) button(t('ready'), () => send({ t: 'ready' }));
   } else if (view.phase === 'over') {
     hint.textContent = '';
+  } else if (racing()) {
+    hint.textContent = t('race', view.first.v);
+    hint.classList.add('strong');
+    const mine = view.hand.find(c => c.v === view.first.v);
+    if (mine) button(t('throwIt', view.first.v), () => send({ t: 'play', ids: [mine.id] }));
+  } else if (view.owe && view.phase === 'play') {
+    hint.textContent = myTurn() ? t('drawFirst') : t('drawHint');
+    hint.classList.add('strong');
+    button(t('draw', view.owe), drawNow);
   } else if (!myTurn()) {
     const n = view.players[view.turn].name;
     const now = view.phase === 'target' ? t('targetOf', n) : t('turnOf', n);
@@ -393,7 +419,7 @@ function renderActs(me) {
   } else {
     const card = [...view.hand, ...me.up].find(c => c.id === picked[0]);
     const info = card && cardInfo(card.v);
-    hint.textContent = info ? info[1] : card ? '' : `${t('yourTurn')} · ${t('pick')}`;
+    hint.textContent = info ? info[1] : card ? '' : view.phase === 'open' ? t('openHint', view.first.v) : `${t('yourTurn')} · ${t('pick')}`;
     button(t('play', picked.length), playPicked).disabled = !picked.length;
   }
   box.replaceChildren(...out);
@@ -613,12 +639,25 @@ function drawCards(before) {
     .forEach((n, i) => flyIn(n, stock, { delay: 140 + i * 110, flip: true, ms: 520 }));
 }
 
+// Cards going from the stock to another player.
+function dealTo(seat, n) {
+  const a = rect($('stock').querySelector('.card')) || rect($('stock')), b = seatRect(seat);
+  if (!a.width || !b) return;
+  for (let i = 0; i < Math.min(n, 3); i++) {
+    const g = ghost(BACK, { left: a.left, top: a.top, width: 60, height: 81 }, i);
+    g.animate([{ transform: 'none' }, { transform: `translate(${center(b).x - a.left - 30}px,${center(b).y - a.top - 40}px) scale(.45) rotate(160deg)`, opacity: 0.6 }],
+      { duration: 420, delay: 380 + i * 110, easing: 'cubic-bezier(.4,0,.3,1)', fill: 'both' }).finished.then(() => g.remove());
+  }
+}
+
 function play(events, from, before) {
   const has = k => events.find(e => e.e === k);
   const lines = [];
   for (const e of events) {
     const who = e.p >= 0 && view.players[e.p] ? nameOf(e.p) : '';
-    if (e.e === 'start') lines.push(t('evStart', who, e.v));
+    if (e.e === 'start') lines.push(e.who.length > 1 ? t('race', e.v) : t('evStart', who, e.v));
+    if (e.e === 'fastest') lines.push(t('evFastest', who));
+    if (e.e === 'forgot') lines.push(t('evForgot', who, e.n));
     if (e.e === 'blind' && !e.ok) lines.push(t('evBlindBad', who));
     if (e.e === 'take') lines.push(t('evTake', who, e.n));
     if (e.e === 'burn' && (e.why === 'four' || still())) lines.push(t(e.why === 'four' ? 'evFour' : 'evBurn'));
@@ -630,7 +669,7 @@ function play(events, from, before) {
   }
   if (lines.length) say(lines.join(' · '), 3200);
 
-  const loud = ['over', 'shil', 'burn', 'take', 'out', 'skip', 'reverse', 'flip', 'play'].find(k => has(k));
+  const loud = ['over', 'shil', 'burn', 'take', 'out', 'skip', 'reverse', 'flip', 'forgot', 'play', 'draw'].find(k => has(k));
   if (still()) { sound(loud); return; }
   // The burn sound waits for the card to arrive.
   sound(loud === 'burn' ? 'play' : loud);
@@ -638,7 +677,13 @@ function play(events, from, before) {
   if (has('deal')) { dealOut(); return; }
 
   const played = has('play'), burn = has('burn'), shil = has('shil'), take = has('take'), blind = has('blind');
-  if (before && played?.p === view.you) drawCards(before);
+  for (const e of events) {
+    if (e.e !== 'draw' && e.e !== 'forgot') continue;
+    if (e.p !== view.you) dealTo(e.p, e.n);
+    else if (before) drawCards(before);
+    if (e.e === 'forgot') quake(seatNode(e.p));
+  }
+  if (has('start')?.who.length > 1) { blaze(1500); wave(center(pileBox()), pileBox().width * 2.2); }
 
   if (burn && played) burnUp(played.cards, from, burn.why === 'four');
   else if (played && has('flip')) {

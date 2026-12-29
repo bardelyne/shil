@@ -27,12 +27,18 @@ export function botMove(view, rnd = Math.random) {
 
   if (view.phase === 'swap') return botSwap(view);
 
+  if (view.phase === 'open') {
+    return { t: 'play', ids: view.hand.filter(c => c.v === view.first.v).map(c => c.id) };
+  }
+
   if (view.phase === 'target') {
     // Hand the pile to whoever is closest to getting out.
     const others = view.players.map((p, i) => ({ i, n: left(p), out: p.out })).filter(o => o.i !== view.you && !o.out);
     others.sort((a, b) => a.n - b.n);
     return { t: 'target', target: others[0].i };
   }
+
+  if (view.owe) return { t: 'draw' };
 
   const cards = view.hand.length ? view.hand : me.up;
   if (!cards.length) return { t: 'blind', i: Math.floor(rnd() * me.downN) };
