@@ -247,7 +247,9 @@ function renderOpponents() {
           m.append(el('b', '', SHORT[up.v] ?? up.v));
           m.title = cardName(up.v);
         } else if (p.downN > c) m.style.backgroundImage = `url(${BACK})`;
-        row.append(m);
+        const slot = el('span', 'mini-slot' + (up && p.downN > c ? ' over' : ''));
+        slot.append(m);
+        row.append(slot);
       }
       const h = el('span', 'in-hand', p.handN);
       h.setAttribute('aria-label', t('cards', p.handN));
@@ -297,6 +299,14 @@ function renderSlots(me) {
   const z = zone();
   const box = $('slots');
   box.classList.toggle('big', view.phase === 'swap' || z !== 'hand');
+  $('laidName').textContent = me.up.length || !me.downN ? t('upName') : t('downName');
+  $('laidZone').hidden = me.out;
+  // Light up the row to tap next.
+  const swapping = view.phase === 'swap' && !me.ready;
+  const playing = myTurn() && (view.phase === 'play' || view.phase === 'open');
+  $('laidZone').classList.toggle('live', swapping ? swapPick !== null : playing && z !== 'hand');
+  $('heldZone').classList.toggle('live', swapping ? swapPick === null : playing && z === 'hand');
+  $('heldZone').classList.toggle('empty', !view.hand.length);
   const slots = [];
   for (let c = 0; c < 3; c++) {
     const s = el('div', 'slot');
@@ -335,8 +345,15 @@ function renderHand(me) {
   const box = $('hand');
   const cards = view.hand.slice().sort((a, b) => order(a.v) - order(b.v) || a.id - b.id);
   box.style.setProperty('--count', cards.length);
-  box.replaceChildren(...cards.map(c => {
+  // A small hand fans out like held cards; a big one lies flat to stay readable.
+  const n = cards.length, fan = n > 1 && n <= 8;
+  box.replaceChildren(...cards.map((c, i) => {
     const b = cardFace(c);
+    if (fan) {
+      const k = i - (n - 1) / 2;
+      b.style.rotate = `${k * Math.min(5, 20 / n)}deg`;
+      b.style.translate = `0 ${k * k * (n > 5 ? 1.2 : 3)}px`;
+    }
     if (view.phase === 'swap' && !me.ready) {
       b.classList.toggle('picked', swapPick === c.id);
       b.setAttribute('aria-pressed', swapPick === c.id);
@@ -458,7 +475,7 @@ function callout(text, tone = '') {
 }
 
 const rect = n => n?.getBoundingClientRect();
-const seatNode = i => (i === view.you ? $('hand') : $('opps').querySelector(`[data-seat="${i}"]`));
+const seatNode = i => (i === view.you ? $(view.hand.length ? 'hand' : 'slots') : $('opps').querySelector(`[data-seat="${i}"]`));
 const seatRect = i => rect(seatNode(i));
 const still = () => calm.matches || document.hidden;
 

@@ -89,8 +89,14 @@
     <p class="banner" id="banner" aria-live="polite"></p>
   </div>
   <div class="mine" id="mine" dir="ltr">
-    <div class="slots" id="slots"></div>
-    <div class="hand" id="hand"></div>
+    <section class="zone laid" id="laidZone">
+      <p class="zone-name" id="laidName" dir="auto"></p>
+      <div class="slots" id="slots"></div>
+    </section>
+    <section class="zone held" id="heldZone">
+      <p class="zone-name" dir="auto" data-t="handName"></p>
+      <div class="hand" id="hand"></div>
+    </section>
   </div>
   <footer class="acts" id="acts"></footer>
   </div>
