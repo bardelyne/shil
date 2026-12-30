@@ -263,7 +263,7 @@ function renderOpponents() {
     const nm = el('span', 'who', p.name); nm.dir = 'auto';
     head.append(nm, pips(p.losses));
     s.append(head);
-    if (p.out) s.append(el('span', 'tag', t('rank', view.order.indexOf(i) + 1)));
+    if (p.out) s.append(el('span', 'tag', t('places')[view.order.indexOf(i)]));
     else {
       const row = el('div', 'minis');
       for (let c = 0; c < 3; c++) {
@@ -852,7 +852,7 @@ function play(events, from, before) {
     if (e.e === 'shil') lines.push(t('evShil', nameOf(e.target), e.n));
     if (e.e === 'answer') lines.push(t('evAnswer', who));
     if (e.e === 'back') lines.push(t('evBack', who));
-    if (e.e === 'out') lines.push(t('evOut', who));
+    if (e.e === 'out') lines.push(t('evOut', who, t('places')[e.rank - 1]));
   }
   if (lines.length) say(lines.join(' · '), 3200);
 
@@ -978,16 +978,21 @@ function showResult() {
     : (mine ? t('overLoseYou') : t('overLose', nameOf(who)));
   $('resultTitle').classList.toggle('bad', mine);
   $('resultNote').textContent = chief >= 0 ? t('matchNote') : mine ? '' : t('overWin');
-  $('scores').replaceChildren(...[...view.order, view.loser].map(i => {
-    const li = el('li');
+  // Final places. Someone a Shil brought back is ranked by when they got out again.
+  $('scores').replaceChildren(...[...view.order, view.loser].map((i, k) => {
+    const lost = i === view.loser;
+    const li = el('li', (lost ? 'lost' : 'p' + (k + 1)) + (i === view.you ? ' you' : ''));
+    li.style.setProperty('--k', k);
     const n = el('span', 'who', nameOf(i)); n.dir = 'auto';
-    li.append(n, pips(view.players[i].losses));
+    li.append(el('b', 'place', lost ? t('last') : t('places')[k]), n, pips(view.players[i].losses));
     return li;
   }));
   const host = solo || room?.isHost;
   $('next').hidden = !host;
   $('nextWait').hidden = !!host;
   $('next').textContent = t(chief >= 0 ? 'newMatch' : 'next');
+  // The places appear one by one the first time only.
+  $('scores').classList.toggle('reveal', !$('result').open);
   if (!$('result').open) $('result').showModal();
 }
 

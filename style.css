@@ -320,7 +320,18 @@ dialog::backdrop { background: rgb(5 6 8 / .78); }
 .sheet .row .btn[data-close] { position: static; }
 dialog:has(.small) { width: min(94vw, 400px); }
 .small { text-align: center; justify-items: stretch; }
-.small > img { justify-self: center; width: 132px; height: auto; border-radius: 8px; box-shadow: 0 0 40px var(--glow); }
+/* Final places: gold, silver and bronze, and ember for whoever lost. */
+#scores li { --medal: var(--dust); padding: 9px 10px; }
+#scores .p1 { --medal: #f3c766; background: linear-gradient(90deg, transparent, rgb(243 199 102 / .13), transparent); }
+#scores .p2 { --medal: #ccd5de; }
+#scores .p3 { --medal: #d9966a; }
+#scores .lost { --medal: var(--ember); }
+#scores .place { flex: none; min-width: 4.2em; color: var(--medal); font: 800 17px/1.3 var(--display); }
+#scores .who { flex: 1; }
+#scores .you .who { font-weight: 700; }
+#scores .you { box-shadow: inset 3px 0 var(--medal), inset -3px 0 var(--medal); }
+#scores.reveal li { animation: rise .4s calc(.25s + var(--k) * .14s) cubic-bezier(.2,.8,.3,1) backwards; }
+.small > img { justify-self: center; width: min(132px, 12.5dvh); height: auto; border-radius: 8px; box-shadow: 0 0 40px var(--glow); }
 .small h2.bad { color: var(--ember); }
 .small p:empty { display: none; }
 .specials { list-style: none; padding: 0; display: grid; gap: 14px; margin-top: 10px; }

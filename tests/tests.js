@@ -180,6 +180,13 @@ test('Shil can bring back a player who already got out', () => {
   play(t, 0, SHIL); act(t, 0, { t: 'target', target: 2 });
   eq([t.phase, t.order, t.players[0].out, t.turn], ['play', [0], true, 1], 'thrown as a last card');
 });
+test('bringing a winner back moves everyone behind them up a place', () => {
+  const s = table([[SHIL, 1, 2], [], [], [], [1, 1]], [3]);
+  for (const i of [1, 2, 3]) s.players[i] = { ...s.players[i], down: [], out: true };
+  s.order = [1, 2, 3];
+  play(s, 0, SHIL); act(s, 0, { t: 'target', target: 1 }); eq(s.order, [2, 3], '2nd is now 1st and 3rd is 2nd');
+  eq(s.turn, 1); eq(play(s, 1, 3).find(e => e.e === 'out').rank, 3, 'the old 1st gets out again as 3rd'); eq(s.order, [2, 3, 1]);
+});
 test('Shil can be answered with another Shil', () => {
   const make = (extra = {}) => { const s = table([[SHIL, 1], [SHIL, 1], [1]], [3, 7, 9], { stock: [10, 11, 12, 13].map(C), ...extra }); play(s, 0, SHIL); return s; };
   const s = make(); eq(act(s, 0, { t: 'target', target: 1 }).map(e => e.e), ['aim']); eq([s.phase, s.turn, viewFor(s, 1).by], ['answer', 1, 0]);
