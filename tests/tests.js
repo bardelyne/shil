@@ -96,16 +96,27 @@ test('forgetting to draw costs 3 cards once the next player plays', () => {
   eq(act(s, 0, { t: 'draw' }), null, 'not before their turn');
   act(s, 1, { t: 'draw' }); s.players[2].hand.push(C(13)); play(s, 2, 13);
   eq([s.turn, owed(s, 0), viewFor(s, 0).fine, viewFor(s, 0).canTake], [0, 3, true, false]);
-  eq(play(s, 0, 6), null, 'draw first');
   eq(act(s, 0, { t: 'draw' }), [{ e: 'draw', p: 0, n: 3 }]); eq([s.players[0].hand.length, owed(s, 0), s.players[0].fine], [5, 0, false]);
   const e = make(); play(e, 1, 9); e.stock = []; e.turn = 0; e.pile = [C(2)]; eq([owed(e, 0), !!play(e, 0, 6), e.players[0].fine], [0, true, false], 'no stock left');
   const d = make(); act(d, 0, { t: 'draw' }); play(d, 1, 9); eq(d.players[0].hand.length, 3);
   const g = make(); act(g, 1, { t: 'play', ids: [g.players[1].hand[2].id] }, Math.random, new Set([0])); eq(g.players[0].hand.length, 3, 'spared');
   const bad = make(); eq(act(bad, 1, { t: 'play', ids: [999] }), null); eq(owed(bad, 0), 1, 'a refused move costs nothing');
 });
-test('on another turn in a row you draw first', () => {
+test('throwing without drawing costs 3 cards and ends the turn', () => {
+  const at = (hands, pile, extra) => { const s = table(hands, pile, { stock: [10, 11, 12, 13, 1].map(C), ...extra }); s.players[0].fine = true; return s; };
+  const s = at([[4, 6], [1], [1]], [2]);
+  eq(play(s, 0, 4).map(e => [e.e, e.n]), [['play', undefined], ['hasty', 3]]);
+  eq([s.players[0].hand.length, s.pile.length, s.turn, owed(s, 0), s.players[0].fine], [4, 2, 1, 0, false]);
+  const b = at([[8, 6], [1], [1]], [2]); play(b, 0, 8); eq([b.pile.length, b.turn], [0, 1], 'a burn gives no extra go');
+  const k = at([[6, 1], [1]], [2]); play(k, 0, 6); eq(k.turn, 1, 'nor does a skip');
+  const o = at([[4], [1], [1]], [2]); o.players[0].down = []; play(o, 0, 4); eq([o.players[0].out, o.players[0].hand.length], [false, 3], 'not out');
+  const h = at([[SHIL, 4], [1], [1]], [2]); play(h, 0, SHIL); eq([h.phase, h.players[0].hand.length], ['target', 4]); act(h, 0, { t: 'target', target: 2 }); eq(h.turn, 1);
+  const u = at([[], [1]], [2]); u.players[0].up = [C(4)]; eq(act(u, 0, { t: 'play', ids: [u.players[0].up[0].id] }), null, 'only from the hand');
+  const bad = at([[3, 6], [1]], [5]); eq([play(bad, 0, 6), bad.players[0].hand.length], [null, 2], 'a card that does not fit costs nothing');
+});
+test('after a burn you can draw first and keep your extra turn', () => {
   const s = table([[8, 6, 7], [1]], [2], { stock: [10, 11].map(C) }); play(s, 0, 8);
-  eq([s.turn, play(s, 0, 6)], [0, null]); act(s, 0, { t: 'draw' }); eq(!!play(s, 0, 6), true);
+  eq([s.turn, act(s, 0, { t: 'take' })], [0, null]); act(s, 0, { t: 'draw' }); eq(!!play(s, 0, 6), true);
 });
 test('different numbers cannot be played together', () => {
   const s = table([[4, 6], [1]], [2]);
@@ -340,6 +351,8 @@ test('3000 bot games finish with every card accounted for', () => {
       const a = botMove(viewFor(s, seat), rnd);
       if (!act(s, seat, a, rnd)) throw new Error(`game ${g}: bot tried ${JSON.stringify(a)} in ${s.phase}`);
       if (owed(s, seat) && rnd() < 0.8) act(s, seat, { t: 'draw' }); // sometimes forgets
+      const again = s.players[s.turn], loose = s.phase === 'play' && owed(s, s.turn) && again.hand.find(c => fits(c.v, pileValue(s.pile)));
+      if (loose && rnd() < 0.3 && !act(s, s.turn, { t: 'play', ids: [loose.id] }, rnd)) throw new Error('hasty throw refused');
       const total = s.stock.length + s.pile.length + s.burned + s.players.reduce((t, p) => t + cardsLeft(p), 0);
       if (total !== 64) throw new Error(`game ${g}: ${total} cards`);
       if (++moves > 5000) throw new Error(`game ${g} with ${n} players never ends`);

@@ -13,7 +13,7 @@ Empty your cards. Whoever is left holding them is the Carrier (الشيّال). 
 - Everyone gets 3 cards face down, 3 face up on top of them, and 3 in hand. You can trade between your hand and your face-up cards before the start.
 - Once everyone is ready, the lowest number in hand is thrown down first. If several players hold it, the fastest to throw it starts.
 - Play a card equal to or higher than the pile. Cards with the same number can go down together.
-- After you play, draw back up to 3 from the stock. If the next player plays before you have drawn, you forgot, and you draw 3 cards when your turn comes.
+- After you play, draw back up to 3 from the stock. If the next player plays before you have drawn, you forgot, and you draw 3 cards when your turn comes. Throwing a card on your turn before drawing costs you 3 cards and ends your turn.
 - If nothing fits, you take the whole pile.
 - After your hand, play your face-up cards, then your face-down cards blind.
 - Four equal cards in a row burn the pile, and whoever played the fourth goes again.

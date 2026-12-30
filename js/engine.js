@@ -285,10 +285,12 @@ function move(s, seat, a, rnd) {
     dump(s, seat, t, ev);
     return ev;
   }
-  // Draw first when it is your turn again.
-  if (s.phase !== 'play' || owed(s, seat)) return null;
+  if (s.phase !== 'play') return null;
 
   const zone = zoneOf(p);
+  // You should draw first. Throwing from your hand anyway costs 3 cards and the turn.
+  const hasty = owed(s, seat) > 0;
+  if (hasty && (a.t !== 'play' || zone !== 'hand')) return null;
 
   if (a.t === 'play') {
     if (zone === 'down' || !Array.isArray(a.ids) || !a.ids.length) return null;
@@ -299,7 +301,10 @@ function move(s, seat, a, rnd) {
     if (!fits(cards[0].v, pileValue(s.pile))) return null;
     p[zone] = p[zone].filter(c => !ids.has(c.id));
     ev.push({ e: 'play', p: seat, cards, zone });
+    if (hasty) ev.push({ e: 'hasty', p: seat, n: draw(s, seat, FORGOT) });
     land(s, seat, cards, ev);
+    // Not even a burn or a skip gives another go.
+    if (hasty && s.phase === 'play' && s.turn === seat) s.turn = step(s, seat, 1);
     return ev;
   }
 

@@ -337,7 +337,7 @@ function renderSlots(me) {
       if (drag.held.has(up.id)) b.style.visibility = 'hidden';
       s.append(b);
     } else if (me.downN > c) {
-      const live = z === 'down' && myTurn() && view.phase === 'play';
+      const live = z === 'down' && myTurn() && view.phase === 'play' && !view.owe;
       const b = cardBack(live ? 'button' : 'div');
       if (live) {
         b.classList.add('hint');
@@ -407,7 +407,7 @@ function showTrade() {
 
 const cardById = id => [...view.hand, ...view.players[view.you].up].find(c => c.id === id);
 const canThrow = d => {
-  if (!myTurn() || view.owe) return false;
+  if (!myTurn() || (view.owe && zone() !== 'hand')) return false;
   if (d.kind === 'blind') return view.phase === 'play' && zone() === 'down';
   const c = cardById(d.keys[0]);
   return !!c && (view.phase === 'open' ? c.v === view.first.v : view.phase === 'play' && fits(c.v, view.value));
@@ -478,7 +478,7 @@ const drag = makeDrag($('mine'), {
 
 function setupPick(b, c, inZone) {
   const opening = view.phase === 'open';
-  const live = inZone && myTurn() && (opening || (view.phase === 'play' && !view.owe));
+  const live = inZone && myTurn() && (opening || (view.phase === 'play' && (!view.owe || zone() === 'hand')));
   const ok = live && (opening ? c.v === view.first.v : fits(c.v, view.value));
   if (ok && racing()) {
     // No time to select and confirm in a race: one tap throws it.
@@ -533,6 +533,7 @@ function renderActs(me) {
     hint.textContent = view.fine ? t('fineNow', view.owe) : myTurn() ? t('drawFirst') : t('drawHint');
     hint.classList.add('strong');
     button(t('draw', view.owe), drawNow);
+    if (myTurn() && picked.length) button(t('play', picked.length), playPicked, '');
   } else if (!myTurn()) {
     const n = view.players[view.turn].name;
     const now = view.phase === 'target' ? t('targetOf', n) : t('turnOf', n);
@@ -809,6 +810,7 @@ function play(events, from, before) {
     if (e.e === 'start') lines.push(e.who.length > 1 ? t('race', e.v) : t('evStart', who, e.v));
     if (e.e === 'fastest') lines.push(t('evFastest', who));
     if (e.e === 'forgot') lines.push(t('evForgot', who, e.n));
+    if (e.e === 'hasty') lines.push(t('evHasty', who, e.n));
     if (e.e === 'blind' && !e.ok) lines.push(t('evBlindBad', who));
     if (e.e === 'take') lines.push(t('evTake', who, e.n));
     if (e.e === 'burn' && (e.why === 'four' || still())) lines.push(t(e.why === 'four' ? 'evFour' : 'evBurn'));
@@ -821,7 +823,7 @@ function play(events, from, before) {
   }
   if (lines.length) say(lines.join(' · '), 3200);
 
-  const loud = ['over', 'shil', 'burn', 'take', 'out', 'skip', 'reverse', 'flip', 'forgot', 'play', 'draw'].find(k => has(k));
+  const loud = ['over', 'shil', 'burn', 'take', 'out', 'skip', 'reverse', 'flip', 'forgot', 'hasty', 'play', 'draw'].find(k => has(k));
   if (still()) { sound(loud); return; }
   // The burn sound waits for the card to arrive.
   sound(loud === 'burn' ? 'play' : loud);
@@ -830,8 +832,8 @@ function play(events, from, before) {
 
   const played = has('play'), burn = has('burn'), shil = has('shil'), take = has('take'), blind = has('blind');
   for (const e of events) {
-    if (e.e === 'forgot') quake(seatNode(e.p));
-    if (e.e !== 'draw') continue;
+    if (e.e === 'forgot' || e.e === 'hasty') quake(seatNode(e.p));
+    if (e.e !== 'draw' && e.e !== 'hasty') continue;
     if (e.p !== view.you) dealTo(e.p, e.n);
     else if (before) drawCards(before);
   }
