@@ -1,6 +1,6 @@
 import { FLIP, SHIL, MIN_PLAYERS, MAX_PLAYERS, LOSSES_TO_END, fits } from './engine.js';
 import { Match } from './host.js';
-import { OnlineRoom } from './net.js';
+import { OnlineRoom, findGame } from './net.js';
 import { cleanCode, cleanName } from './text.js';
 import { t, setLang, getLang, cardInfo, cardName, SPECIALS, store, botNames } from './i18n.js';
 import { sound, soundOn, toggleSound } from './sound.js';
@@ -126,28 +126,65 @@ const roomEvents = {
     $('botMinus').disabled = !list.some(p => p.kind === 'bot');
     $('lobbyMsg').textContent = !host ? t('waiting') : list.length < MIN_PLAYERS ? t('needTwo') : t('onlineNote');
   },
-  view(v, ev) { show('game'); onView(v, ev || []); },
+  view(v, ev) { show('game'); onView(v, ev || []); keepSeat(); },
   status(s) { $('status').textContent = s ? t(s) : ''; if (!s && view) render(); },
   lost() { quit(); $('netMsg').textContent = t('lost'); },
 };
 
+// The seat of the last online game stays in this browser, so closing the tab or
+// restarting the phone does not lose it.
+const seat = () => { try { return JSON.parse(store.read('shil-seat')); } catch { return null; } };
+function keepSeat() {
+  if (room && view) store.write('shil-seat', JSON.stringify({ code: room.code, key: room.key }));
+}
+async function offerReturn() {
+  const s = seat();
+  const found = s?.key ? await findGame(s.code, s.key) : false;
+  if (seat()?.key !== s?.key) return; // another game started meanwhile
+  if (!found && s && found !== null) store.write('shil-seat', '');
+  $('comeBack').hidden = found === false;
+  $('comeBackCode').textContent = s?.code || '';
+}
+async function comeBack() {
+  const s = seat();
+  if (!s) return offerReturn();
+  const why = await goOnline(() => OnlineRoom.join(s.code, myName(), roomEvents, s.key));
+  if (why !== 'noRoom' && why !== 'full') return;
+  await offerReturn();
+  $('netMsg').textContent = t('gameGone');
+}
+// Someone who lost their seat's tab can also just type the code again.
+async function joinRoom(code) {
+  try { return await OnlineRoom.join(code, myName(), roomEvents); }
+  catch (e) {
+    const s = seat();
+    if (e.message !== 'full' || s?.code !== code) throw e;
+    return OnlineRoom.join(code, myName(), roomEvents, s.key);
+  }
+}
+
+// Resolves to the reason when it did not work.
 async function goOnline(open) {
   const msg = $('netMsg');
-  const buttons = [$('create'), $('solo'), ...$('joinForm').querySelectorAll('button')];
+  let why = '';
+  const buttons = [$('comeBack'), $('create'), $('solo'), ...$('joinForm').querySelectorAll('button')];
   msg.textContent = t('connecting');
   buttons.forEach(b => { b.disabled = true; });
   try {
     resetTable();
     room = await open();
     $('roomCode').textContent = room.code;
+    keepSeat();
     // A reload keeps the code, so you can walk straight back in.
     history.replaceState(null, '', '?room=' + room.code);
     msg.textContent = '';
   } catch (e) {
     room = null;
+    why = e.message;
     msg.textContent = t(['noRoom', 'full'].includes(e.message) ? e.message : 'netFail');
   }
   buttons.forEach(b => { b.disabled = false; });
+  return why;
 }
 
 function quit() {
@@ -159,6 +196,7 @@ function quit() {
   if ($('confirm').open) $('confirm').close();
   if (location.search) history.replaceState(null, '', location.pathname);
   show('home');
+  offerReturn();
 }
 
 // ---------- incoming updates ----------
@@ -281,6 +319,7 @@ function renderOpponents() {
       const h = el('span', 'in-hand', p.handN);
       h.setAttribute('aria-label', t('cards', p.handN));
       s.append(row, h);
+      if (p.away) { s.classList.add('away'); s.append(el('span', 'tag', t('away'))); }
       if (view.phase === 'swap' && p.ready) s.classList.add('ready');
     }
     seats.push(s);
@@ -837,6 +876,9 @@ function dealTo(seat, n) {
 function play(events, from, before) {
   const has = k => events.find(e => e.e === k);
   const lines = [];
+  view.players.forEach((p, i) => {
+    if (before && !p.out && i !== view.you && !!p.away !== !!before.players[i]?.away) lines.push(t(p.away ? 'evAway' : 'evHere', p.name));
+  });
   for (const e of events) {
     const who = e.p >= 0 && view.players[e.p] ? nameOf(e.p) : '';
     if (e.e === 'start') lines.push(e.who.length > 1 ? t('race', e.v) : t('evStart', who, e.v));
@@ -1004,8 +1046,10 @@ $('joinForm').onsubmit = e => {
   const code = cleanCode($('code').value);
   $('code').value = code;
   if (code.length !== 5) { $('netMsg').textContent = t('noRoom'); return; }
-  goOnline(() => OnlineRoom.join(code, myName(), roomEvents));
+  goOnline(() => joinRoom(code));
 };
+$('comeBack').onclick = comeBack;
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('home').hidden) offerReturn(); });
 $('copy').onclick = async () => {
   const url = `${location.origin}${location.pathname}?room=${room.code}`;
   try { await navigator.clipboard.writeText(url); $('copy').textContent = t('copied'); }
@@ -1040,4 +1084,5 @@ $('name').value = store.read('shil-name') || '';
 setLang(getLang());
 applyText();
 const invited = cleanCode(new URLSearchParams(location.search).get('room'));
+offerReturn();
 if (invited) { $('code').value = invited; $('name').focus(); }

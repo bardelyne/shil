@@ -45,7 +45,7 @@ After changing a script or `style.css`, run `python stamp.py`. It updates the ve
 
 ## Online rooms
 
-A small server in `server/` runs the rooms on [Cloudflare Workers](https://developers.cloudflare.com/durable-objects/). It shuffles, deals and checks every move, and sends each player only their own hand and what is face up on the table, so nobody can find other cards by inspecting the page. If a player drops out, a bot plays for them until they come back. An empty room is deleted after 10 minutes.
+A small server in `server/` runs the rooms on [Cloudflare Workers](https://developers.cloudflare.com/durable-objects/). It shuffles, deals and checks every move, and sends each player only their own hand and what is face up on the table, so nobody can find other cards by inspecting the page. If a player drops out, a bot plays for them until they come back. Their browser remembers the seat, so the homepage offers a button back into the game. An empty room is deleted after 10 minutes.
 
 To run your own, connect this repository to a Worker in the Cloudflare dashboard with `server` as the root directory, or run `npx wrangler deploy` in that folder. Then put its address in `js/net.js` and your site's address in `server/worker.js`.
 

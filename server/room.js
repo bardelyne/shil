@@ -57,7 +57,11 @@ export class Room {
     try { m = JSON.parse(text); } catch { return; }
     if (!m || typeof m !== 'object') return;
     const i = this.seatOf(ws);
-    if (i < 0) { if (m.t === 'hello') this.hello(ws, m); }
+    if (i < 0) {
+      if (m.t === 'hello') this.hello(ws, m);
+      // The homepage asks whether a game someone left is still there.
+      else if (m.t === 'peek') this.refuse(ws, this.match && this.seats.some(s => s.key && s.key === m.key) ? 'here' : 'noRoom');
+    }
     else if (m.t === 'act') this.match?.act(i, m.a);
     else if (i !== this.host()) return;
     else if (m.t === 'bots') this.bots(m);

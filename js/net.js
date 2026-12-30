@@ -12,6 +12,18 @@ const TRIES = 8;
 
 const pause = ms => new Promise(r => setTimeout(r, ms));
 
+// Is this seat's game still running? True or false, or null when there is no answer.
+export function findGame(code, key) {
+  return new Promise(done => {
+    const ws = new WebSocket(`${SERVER}/room/${code}`);
+    const end = found => { clearTimeout(timer); done(found); ws.close(); };
+    const timer = setTimeout(() => end(null), PATIENCE);
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'peek', key }));
+    ws.onmessage = ({ data }) => end(JSON.parse(data).t === 'here');
+    ws.onclose = () => end(null);
+  });
+}
+
 export class OnlineRoom {
   // on: { lobby(list, you, host), view(view, events), status(text | null), lost() }
   static async create(name, on) {
@@ -22,19 +34,20 @@ export class OnlineRoom {
     }
   }
 
-  static async join(code, name, on) {
-    const room = new OnlineRoom(code, name, on);
+  // Pass the key of an earlier seat to get that seat back.
+  static async join(code, name, on, key) {
+    const room = new OnlineRoom(code, name, on, key);
     await room.connect();
     return room;
   }
 
-  constructor(code, name, on) {
+  constructor(code, name, on, key) {
     Object.assign(this, { code, name, on, isHost: false, seated: false, done: false, list: [] });
     // The key lets a reloaded or dropped tab take its own seat back.
     try {
-      this.key = sessionStorage.getItem('shil-key-' + code) || randomText(20);
+      this.key = key || sessionStorage.getItem('shil-key-' + code) || randomText(20);
       sessionStorage.setItem('shil-key-' + code, this.key);
-    } catch { this.key = randomText(20); }
+    } catch { this.key = key || randomText(20); }
     this.back = () => { if (!document.hidden) this.check(); };
     document.addEventListener('visibilitychange', this.back);
     addEventListener('online', this.back);

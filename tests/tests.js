@@ -319,6 +319,19 @@ online('no message ever contains a card its player may not see', () => {
     if (g === 24) lines.push(`      ${checked} messages checked, about ${Math.round(L.writes)} saves in the last round`);
   }
 });
+online('the homepage can ask whether a game is still there, without touching it', () => {
+  const L = lounge();
+  const peek = key => { const ws = L.connect(); ws.say({ t: 'peek', key }); eq(ws.open, false, 'hangs up'); return ws.last(); };
+  eq(peek('secret-key-of-Ann'), { t: 'noRoom' }); eq(L.saved, null, 'asking opens no room');
+  const a = L.join('Ann', { create: true }), b = L.join('Bob');
+  eq(peek('secret-key-of-Bob').t, 'noRoom', 'nothing to return to before the start');
+  a.say({ t: 'bots', change: 1, name: 'Bot' }); a.say({ t: 'start' }); b.drop();
+  const n = a.got.length;
+  eq([peek('secret-key-of-Bob').t, peek('some-other-key-123').t, peek().t], ['here', 'noRoom', 'noRoom']);
+  eq([a.got.length, a.last().view.players[1].away], [n, true], 'nobody notices');
+  a.drop(); clock += 60000; const at = L.at; peek('secret-key-of-Ann'); eq(L.at, at, 'asking does not keep an empty room open');
+  clock = at; L.ring(); eq(peek('secret-key-of-Ann').t, 'noRoom');
+});
 online('a dropped player gets their own seat and hand back, and only with their key', () => {
   const L = lounge();
   const a = L.join('Ann', { create: true }), b = L.join('Bob');
