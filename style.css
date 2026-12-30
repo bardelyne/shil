@@ -19,7 +19,11 @@ body {
   color: var(--bone);
   font: 400 16px/1.5 'Readex Pro', system-ui, sans-serif;
   -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none; user-select: none; /* it is a game, not a page to copy from */
 }
+input { -webkit-user-select: text; user-select: text; }
+img { -webkit-user-drag: none; }
 [hidden] { display: none !important; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 button, input { font: inherit; color: inherit; }
@@ -265,7 +269,7 @@ input {
 .my-turn button.card:not(.dim):hover { transform: perspective(700px) translateY(-9px) rotateX(9deg) scale(1.04); filter: brightness(1.18); }
 .card.dim { filter: brightness(.45) saturate(.5); }
 .card.picked, .my-turn button.card.picked:hover { transform: translateY(-14px); box-shadow: 0 0 0 2px var(--ember), 0 0 22px var(--glow); }
-#mine button.card { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: grab; }
+#mine button.card { touch-action: none; cursor: grab; }
 #mine .hand.long button.card { touch-action: pan-x; }
 .held-card {
   position: fixed; left: 0; top: 0; pointer-events: none; border-radius: 6% / 4.5%;

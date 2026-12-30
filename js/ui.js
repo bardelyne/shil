@@ -176,7 +176,7 @@ function onView(v, events) {
   showTrade();
   play(events, from, before);
   dropped.clear();
-  if ((v.phase === 'play' || v.phase === 'open') && v.turn === v.you && (!before || before.turn !== v.you)) setTimeout(() => sound('turn'), 350);
+  if (['play', 'open', 'answer'].includes(v.phase) && v.turn === v.you && (!before || before.turn !== v.you)) setTimeout(() => sound('turn'), 350);
   if (v.phase === 'over' && $('result').open) showResult(); // the host may have changed
   else if (v.phase === 'over') {
     clearTimeout(resultTimer);
@@ -410,11 +410,13 @@ const canThrow = d => {
   if (!myTurn() || (view.owe && zone() !== 'hand')) return false;
   if (d.kind === 'blind') return view.phase === 'play' && zone() === 'down';
   const c = cardById(d.keys[0]);
+  if (view.phase === 'answer') return c?.v === SHIL;
   return !!c && (view.phase === 'open' ? c.v === view.first.v : view.phase === 'play' && fits(c.v, view.value));
 };
 
 function whyNot(d) {
   const c = cardById(d.keys[0]);
+  if (view.phase === 'answer' && myTurn()) return t('answerHint', view.players[view.by].name);
   if (view.owe) return t('drawFirst');
   if (!myTurn()) return view.turn >= 0 ? t('turnOf', view.players[view.turn].name) : '';
   if (view.phase === 'open') return t('openHint', view.first.v);
@@ -478,6 +480,11 @@ const drag = makeDrag($('mine'), {
 
 function setupPick(b, c, inZone) {
   const opening = view.phase === 'open';
+  if (view.phase === 'answer' && myTurn() && inZone && c.v === SHIL) {
+    b.classList.add('hint');
+    b.onclick = () => send({ t: 'play', ids: [c.id] });
+    return;
+  }
   const live = inZone && myTurn() && (opening || (view.phase === 'play' && (!view.owe || zone() === 'hand')));
   const ok = live && (opening ? c.v === view.first.v : fits(c.v, view.value));
   if (ok && racing()) {
@@ -536,8 +543,14 @@ function renderActs(me) {
     if (myTurn() && picked.length) button(t('play', picked.length), playPicked, '');
   } else if (!myTurn()) {
     const n = view.players[view.turn].name;
-    const now = view.phase === 'target' ? t('targetOf', n) : t('turnOf', n);
+    const now = view.phase === 'target' ? t('targetOf', n) : view.phase === 'answer' ? t('answerOf', n) : t('turnOf', n);
     hint.textContent = me.out ? `${t('overWin')} · ${now}` : view.fine && view.stock ? `${now} · ${t('fineLater')}` : now;
+  } else if (view.phase === 'answer') {
+    hint.textContent = t('answerHint', view.players[view.by].name);
+    hint.classList.add('strong');
+    const own = (view.hand.length ? view.hand : me.up).find(c => c.v === SHIL);
+    button(t('answerIt'), () => send({ t: 'play', ids: [own.id] }));
+    button(t('take', view.pileCount), () => send({ t: 'accept' }), '');
   } else if (view.phase === 'target') {
     hint.textContent = view.players.some(p => p.out) ? t('targetBack') : t('targetHint');
     hint.classList.add('strong');
@@ -818,12 +831,13 @@ function play(events, from, before) {
     if (e.e === 'reverse') lines.push(t('evReverse'));
     if (e.e === 'flip') lines.push(t('evFlip'));
     if (e.e === 'shil') lines.push(t('evShil', nameOf(e.target), e.n));
+    if (e.e === 'answer') lines.push(t('evAnswer', who));
     if (e.e === 'back') lines.push(t('evBack', who));
     if (e.e === 'out') lines.push(t('evOut', who));
   }
   if (lines.length) say(lines.join(' · '), 3200);
 
-  const loud = ['over', 'shil', 'burn', 'take', 'out', 'skip', 'reverse', 'flip', 'forgot', 'hasty', 'play', 'draw'].find(k => has(k));
+  const loud = has('answer') ? 'shil' : ['over', 'shil', 'burn', 'take', 'out', 'skip', 'reverse', 'flip', 'forgot', 'hasty', 'play', 'draw'].find(k => has(k));
   if (still()) { sound(loud); return; }
   // The burn sound waits for the card to arrive.
   sound(loud === 'burn' ? 'play' : loud);
@@ -899,6 +913,12 @@ function play(events, from, before) {
     setTimeout(() => n.remove(), 1100);
     sweep(take.n, take.p, { delay: 1100 });
   } else if (take) sweep(take.n, take.p);
+
+  if (has('answer') && !shil) {
+    const at = center(pileBox()), size = pileBox().width;
+    blaze(1400);
+    setTimeout(() => { callout('شيل!', 'huge'); wave(at, size * 2.2); burst(at, 40, 'ember', 380); quake($('table'), true); }, 300);
+  }
 
   if (shil) {
     const box = pileBox();

@@ -179,6 +179,20 @@ test('Shil can bring back a player who already got out', () => {
   play(t, 0, SHIL); act(t, 0, { t: 'target', target: 2 });
   eq([t.phase, t.order, t.players[0].out, t.turn], ['play', [0], true, 1], 'thrown as a last card');
 });
+test('Shil can be answered with another Shil', () => {
+  const make = (extra = {}) => { const s = table([[SHIL, 1], [SHIL, 1], [1]], [3, 7, 9], { stock: [10, 11, 12, 13].map(C), ...extra }); play(s, 0, SHIL); return s; };
+  const s = make(); eq(act(s, 0, { t: 'target', target: 1 }), []); eq([s.phase, s.turn, viewFor(s, 1).by], ['answer', 1, 0]);
+  eq([act(s, 0, { t: 'accept' }), play(s, 1, 1), act(s, 1, { t: 'take' })], [null, null, null]);
+  eq(play(s, 1, SHIL).map(e => e.e), ['play', 'answer']); eq([s.phase, s.turn, s.burned, owed(s, 0), owed(s, 1)], ['target', 1, 2, 2, 2], 'nobody forgot to draw');
+  eq(act(s, 1, { t: 'target', target: 0 }).map(e => e.e), ['shil']); eq([s.players[0].hand.length, s.phase, s.turn], [4, 'play', 1], 'the turn passes as usual');
+  const a = make(); act(a, 0, { t: 'target', target: 1 }); act(a, 1, { t: 'accept' }); eq([a.players[1].hand.length, a.turn, a.chain], [5, 1, null]);
+  const n = make(); act(n, 0, { t: 'target', target: 2 }); eq([n.phase, n.players[2].hand.length], ['play', 4], 'no Shil, no answer');
+  const d = table([[SHIL, 1], [SHIL, 1]], [3, 7]); play(d, 0, SHIL); eq([d.phase, d.turn], ['answer', 1]); play(d, 1, SHIL); eq([d.players[0].hand.length, d.phase, d.turn], [3, 'play', 1], 'two players');
+  const l = table([[SHIL], [SHIL], [1]], [3]); l.players[0].down = []; l.players[1].down = [];
+  play(l, 0, SHIL); act(l, 0, { t: 'target', target: 1 }); play(l, 1, SHIL); act(l, 1, { t: 'target', target: 2 });
+  eq([l.order, l.phase, l.loser], [[0, 1], 'over', 2], 'both were on their last card');
+  const u = table([[SHIL, 1], [], [1]], [3]); u.players[1].up = [C(SHIL)]; play(u, 0, SHIL); act(u, 0, { t: 'target', target: 1 }); eq(u.phase, 'answer', 'from the visible row once the hand is empty');
+});
 test('Shil as a last card still picks a target before you leave', () => {
   const s = table([[SHIL], [1], [1]], [3, 7]); s.players[0].down = [];
   play(s, 0, SHIL); eq([s.phase, s.players[0].out], ['target', false]);
@@ -339,6 +353,7 @@ online('junk and floods do not hurt the room', () => {
   a.say('x'.repeat(5000)); eq(a.open, false);
 });
 
+let answered = 0;
 const stats = {};
 test('3000 bot games finish with every card accounted for', () => {
   for (let g = 0; g < 3000; g++) {
@@ -349,6 +364,7 @@ test('3000 bot games finish with every card accounted for', () => {
       const seat = s.phase === 'swap' ? s.players.findIndex(p => !p.ready) : s.phase === 'open' ? s.first.who[Math.floor(rnd() * s.first.who.length)] : s.turn;
       if (s.players[seat].out) throw new Error(`game ${g}: turn went to a finished player`);
       const a = botMove(viewFor(s, seat), rnd);
+      if (s.phase === 'answer' && a.t === 'play') answered++;
       if (!act(s, seat, a, rnd)) throw new Error(`game ${g}: bot tried ${JSON.stringify(a)} in ${s.phase}`);
       if (owed(s, seat) && rnd() < 0.8) act(s, seat, { t: 'draw' }); // sometimes forgets
       const again = s.players[s.turn], loose = s.phase === 'play' && owed(s, s.turn) && again.hand.find(c => fits(c.v, pileValue(s.pile)));
@@ -377,7 +393,7 @@ for (const [n, s] of Object.entries(stats)) lines.push(`      ${n} players: ${Ma
   test('index.html has fresh stamps (run python stamp.py)', () => { eq(old.join(), ''); eq(found.length, 12); });
 }
 
-lines.push('', failed ? `${failed} FAILED` : 'all passed');
+lines.push(`      ${answered} Shils were answered`, '', failed ? `${failed} FAILED` : 'all passed');
 const out = document.getElementById('out');
 out.textContent = lines.join('\n');
 out.className = failed ? 'bad' : '';

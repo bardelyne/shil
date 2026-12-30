@@ -77,7 +77,7 @@ function step(s, from, steps) {
 export function owed(s, seat) {
   const p = s.players[seat];
   if (p.fine) return s.phase === 'play' && s.turn === seat ? Math.min(FORGOT, s.stock.length) : 0;
-  if (!p.due || p.out || (s.phase !== 'play' && s.phase !== 'target')) return 0;
+  if (!p.due || p.out || !['play', 'target', 'answer'].includes(s.phase)) return 0;
   return Math.max(0, Math.min(HAND - p.hand.length, s.stock.length));
 }
 
@@ -104,14 +104,18 @@ function open(s, rnd) {
   return { e: 'start', p: s.turn, v: null, who: [s.turn] };
 }
 
+function retire(s, seat, ev) {
+  const p = s.players[seat];
+  if (p.out || cardsLeft(p)) return;
+  p.out = true;
+  s.order.push(seat);
+  ev.push({ e: 'out', p: seat, rank: s.order.length });
+}
+
 // Ends the move: retire the player if they are empty, then pass the turn.
 function finish(s, seat, ev, { again = false, steps = 1 } = {}) {
   const p = s.players[seat];
-  if (!p.out && cardsLeft(p) === 0) {
-    p.out = true;
-    s.order.push(seat);
-    ev.push({ e: 'out', p: seat, rank: s.order.length });
-  }
+  retire(s, seat, ev);
   if (active(s) <= 1) {
     s.loser = s.players.findIndex(q => !q.out);
     s.phase = 'over';
@@ -140,10 +144,8 @@ function land(s, seat, cards, ev) {
   if (v === SHIL) {
     s.burned += cards.length;
     if (!s.pile.length) return finish(s, seat, ev);
-    const others = s.players.map((q, i) => i).filter(i => i !== seat); // players who are out can be brought back
-    if (others.length === 1) return dump(s, seat, others[0], ev);
-    s.phase = 'target';
-    return;
+    s.chain = [seat];
+    return choose(s, seat, ev);
   }
 
   if (v === FLIP) {
@@ -188,6 +190,24 @@ function land(s, seat, cards, ev) {
   finish(s, seat, ev);
 }
 
+// Shil: the thrower picks who takes the pile, even a player who is already out.
+// s.chain lists everyone who has thrown one, starting with whose turn it was.
+function choose(s, seat, ev) {
+  s.phase = 'target';
+  s.turn = seat;
+  if (s.players.length === 2) aim(s, seat, 1 - seat, ev);
+}
+
+// Someone holding a Shil of their own may answer instead of taking the pile.
+const answers = p => (p.out || zoneOf(p) === 'down' ? [] : p[zoneOf(p)].filter(c => c.v === SHIL));
+
+function aim(s, seat, target, ev) {
+  s.chain ??= [seat]; // rooms saved by an older version have none
+  if (!answers(s.players[target]).length) return dump(s, seat, target, ev);
+  s.phase = 'answer';
+  s.turn = target;
+}
+
 function dump(s, seat, target, ev) {
   const n = s.pile.length;
   s.players[target].hand.push(...s.pile);
@@ -198,7 +218,10 @@ function dump(s, seat, target, ev) {
     s.order = s.order.filter(i => i !== target);
     ev.push({ e: 'back', p: target });
   }
-  finish(s, seat, ev);
+  const chain = s.chain;
+  s.chain = null;
+  chain.forEach(i => retire(s, i, ev));
+  finish(s, chain[0], ev);
 }
 
 function takePile(s, seat) {
@@ -228,7 +251,8 @@ export function act(s, seat, a, rnd = Math.random, spare = null) {
     return n ? [{ e: 'draw', p: seat, n: draw(s, seat, n) }] : null;
   }
 
-  const late = s.players.map((_, i) => i).filter(i => i !== seat && owed(s, i));
+  // Picking a target or answering a Shil does not count as the next player's move.
+  const late = s.phase === 'play' ? s.players.map((_, i) => i).filter(i => i !== seat && owed(s, i)) : [];
   const ev = move(s, seat, a, rnd);
   if (!ev || s.phase === 'over') return ev;
   s.players[seat].fine = false; // nothing was left to draw
@@ -282,7 +306,21 @@ function move(s, seat, a, rnd) {
   if (s.phase === 'target') {
     const t = a.target;
     if (a.t !== 'target' || !Number.isInteger(t) || t === seat || !s.players[t]) return null;
-    dump(s, seat, t, ev);
+    aim(s, seat, t, ev);
+    return ev;
+  }
+  if (s.phase === 'answer') {
+    const by = s.chain[s.chain.length - 1];
+    if (a.t === 'accept') { dump(s, by, seat, ev); return ev; }
+    const card = a.t === 'play' && Array.isArray(a.ids) && a.ids.length === 1 && answers(p).find(c => c.id === a.ids[0]);
+    if (!card) return null;
+    const zone = zoneOf(p);
+    p[zone] = p[zone].filter(c => c !== card);
+    p.due = true;
+    s.burned++;
+    s.chain.push(seat);
+    ev.push({ e: 'play', p: seat, cards: [card], zone }, { e: 'answer', p: seat, to: by });
+    choose(s, seat, ev);
     return ev;
   }
   if (s.phase !== 'play') return null;
@@ -352,6 +390,7 @@ export function viewFor(s, seat) {
     first: s.phase === 'open' ? s.first : null,
     owe: s.players[seat] ? owed(s, seat) : 0,
     fine: !!s.players[seat]?.fine,
+    by: s.phase === 'answer' ? s.chain[s.chain.length - 1] : -1,
     canTake: s.phase === 'play' && s.turn === seat && canTake(s, seat),
     players: s.players.map(p => ({
       handN: p.hand.length, up: p.up.slice(), downN: p.down.length, ready: p.ready, out: p.out,

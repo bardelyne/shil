@@ -26,7 +26,7 @@ Empty your cards. Whoever is left holding them is the Carrier (الشيّال). 
 | 7 | عكس | On a lower number, reverses direction. Just a 7 with two players. |
 | 8 | حرق | Goes on anything. Burns the pile and you play again. |
 | 9 | شفاف | Goes on anything. The next player answers the card under it. |
-| Shil! | شيل! | Pick a player to take the whole pile. A player who already got out can be brought back this way. |
+| Shil! | شيل! | Pick a player to take the whole pile. A player who already got out can be brought back this way. If it is used on you, you can answer with your own and pick someone else. |
 | Top-bottom | فوق تحت | Goes on anything. The bottom card of the pile comes to the top. |
 
 The deck has 64 cards: four copies of each of the 16 cards.
