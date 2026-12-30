@@ -172,6 +172,7 @@ function onView(v, events) {
   picked = picked.filter(id => mine.includes(id));
   if (!v.hand.some(c => c.id === swapPick)) swapPick = null;
   turnEnds = v.timeLeft ? Date.now() + v.timeLeft : 0;
+  turning = !still() && events.some(e => e.e === 'reverse');
   render();
   showTrade();
   play(events, from, before);
@@ -213,13 +214,26 @@ function render() {
   const me = view.players[view.you];
   $('game').dataset.phase = view.phase;
   $('game').classList.toggle('my-turn', myTurn());
-  $('ring').classList.toggle('ccw', view.dir === 1);
+  if (!turning) setFlow();
   renderOpponents();
   renderCenter();
   renderSlots(me);
   renderHand(me);
   renderActs(me);
   tick();
+}
+
+// The wheel and its arrows turn the way play is going. They change direction from
+// where they are, so nothing jumps, and wait for a 7 to land first.
+let turning = false;
+const FULL_TURNS = 2.1e9; // a whole number of turns for every ring, far from either end
+function setFlow() {
+  $('ring').classList.toggle('ccw', view.dir === 1);
+  for (const a of $('wheel').getAnimations({ subtree: true })) {
+    if (a.animationName !== 'spin') continue;
+    if (a.currentTime < FULL_TURNS / 2) a.currentTime += FULL_TURNS;
+    if (a.playbackRate !== -view.dir) a.playbackRate = -view.dir;
+  }
 }
 
 function pips(n) {
@@ -293,9 +307,14 @@ function renderCenter() {
   $('burned').replaceChildren(stack(view.burned, t('burned')));
   $('burned').classList.add('ash');
   const tilt = id => ((id * 37) % 17) - 8;
-  $('pile').replaceChildren(...view.pileTop.map(c => {
+  let angle = 0, nth = 0;
+  $('pile').replaceChildren(...view.pileTop.map((c, i, top) => {
     const d = cardFace(c, 'div');
-    d.style.setProperty('--tilt', tilt(c.id) + 'deg');
+    // A 9 lies straight on the card it shows.
+    const glass = c.v === 9 && view.pileCount > top.length - i;
+    if (glass) { d.classList.add('glass'); d.style.setProperty('--nth', nth++); }
+    else { angle = tilt(c.id); nth = 0; }
+    d.style.setProperty('--tilt', angle + 'deg');
     return d;
   }));
   const need = $('need');
@@ -899,9 +918,12 @@ function play(events, from, before) {
   }
   if (reverse) {
     setTimeout(() => {
+      turning = false;
+      if (!view) return;
+      setFlow();
       callout(cardName(7));
       blaze(1000);
-      const back = view?.dir === 1 ? -1 : 1;
+      const back = view.dir === 1 ? -1 : 1;
       $('wheel').animate([{ transform: 'rotate(0)' }, { transform: `rotate(${back * 360}deg)` }], { duration: 1100, easing: 'cubic-bezier(.3,0,.15,1)' });
       wave(center(pileBox()), pileBox().width * 2.6);
     }, 400);

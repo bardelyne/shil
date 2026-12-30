@@ -215,17 +215,19 @@ input {
 .ring { position: relative; height: min(100%, 340px, 62vw); aspect-ratio: 1; display: grid; place-items: center; container-type: size; }
 .wheel { position: absolute; inset: -21%; pointer-events: none; }
 .wheel > * { position: absolute; inset: 0; width: 100%; height: 100%; }
-.wheel .outer { opacity: .8; animation: spin 150s linear infinite reverse; }
+.wheel .outer { opacity: .8; animation: spin 150s linear infinite; }
 .wheel .inner { inset: 9.33%; width: 81.34%; height: 81.34%; filter: drop-shadow(0 0 7px var(--glow)); animation: spin 60s linear infinite, breathe 3.6s ease-in-out infinite; }
 .wheel .arrows { fill: #ffd9c4; filter: drop-shadow(0 0 4px var(--ember)); overflow: visible; animation: spin 14s linear infinite; }
-.ring.ccw .outer { animation-direction: normal; }
-.ring.ccw .inner { animation-direction: reverse, normal; }
-.ring.ccw .arrows { animation-direction: reverse; }
+/* setFlow() in ui.js turns the whole wheel the way play is going. */
 .ring.ccw .arrows path { scale: -1 1; }
 .ring { transition: filter .3s; }
 .ring.blaze { filter: brightness(1.7) saturate(1.25); }
 .pile { position: relative; isolation: isolate; height: 62cqh; aspect-ratio: var(--ratio); }
 .pile .card { position: absolute; inset: 0; width: 100%; transform: rotate(var(--tilt)); }
+/* A See-through card on top of another one is glass: only its glow covers what is
+   below. It sits a little lower, so the number it shows can still be read. */
+.pile .glass { mix-blend-mode: screen; box-shadow: none; opacity: .85; translate: calc(13% + var(--nth) * 5%) calc(13% + var(--nth) * 3%); }
+.pile .glass:has(+ .glass) { opacity: .3; }
 .side { --cw: clamp(40px, min(12vw, 15dvh), 104px); }
 .stack { display: grid; justify-items: center; font-size: 13px; color: var(--dust); }
 .stack b { font: 800 20px/1.3 var(--display); color: var(--bone); }
