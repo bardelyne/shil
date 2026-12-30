@@ -4,9 +4,7 @@ import { newRound, act, owed, viewFor, LOSSES_TO_END } from './engine.js';
 import { botMove } from './bot.js';
 
 const TURN_LIMIT = 60000; // online only: after this a bot plays the turn
-const DRAW_TIME = 4500;   // how long a bot waits for someone who has not drawn
 const RETURN_TIME = 10000; // how long a dropped player has before a bot plays for them
-const GRACE = 2000;       // no penalty when the next player was quicker than this
 
 // Fair shuffles that nobody can predict from cards they have already seen.
 const random = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
@@ -23,10 +21,10 @@ export class Match {
       clearTimeout(this.timer);
       if (at !== null) this.timer = setTimeout(() => this.fire(), Math.max(0, at - Date.now()));
     });
-    if (saved) { Object.assign(this, saved); return; }
+    if (saved) { Object.assign(this, { log: [] }, saved); return; }
     this.seats = seats.map(s => ({ ...s, losses: 0 }));
     this.round = 0;
-    this.dueAt = [];
+    this.log = [];        // finished rounds of this match: { order, loser }
     this.next = null;     // what happens by itself: { at, seat }, seat -1 = ready everyone
     this.deadline = 0;    // when the player's time runs out, 0 = no limit
     this.nextRound();
@@ -34,15 +32,14 @@ export class Match {
 
   // Everything needed to carry on later: pass it back as `saved`.
   save() {
-    const { seats, state, round, dueAt, next, deadline } = this;
-    return { seats, state, round, dueAt, next, deadline };
+    const { seats, state, round, log, next, deadline } = this;
+    return { seats, state, round, log, next, deadline };
   }
 
   nextRound() {
-    if (this.matchLoser() >= 0) { this.seats.forEach(s => { s.losses = 0; }); this.round = 0; }
+    if (this.matchLoser() >= 0) { this.seats.forEach(s => { s.losses = 0; }); this.round = 0; this.log = []; }
     this.round++;
     this.state = newRound(this.seats, random);
-    this.dueAt = [];
     this.push([{ e: 'deal' }]);
   }
 
@@ -51,15 +48,16 @@ export class Match {
   }
 
   act(seat, action) {
-    const s = this.state, now = Date.now();
-    const spare = new Set(this.dueAt.map((at, i) => (at && now - at < GRACE ? i : -1)));
-    const ev = act(s, seat, action, random, spare);
+    const s = this.state;
+    const ev = act(s, seat, action, random);
     if (!ev) return false;
     this.seats.forEach((_, i) => {
       if (this.auto(i) && owed(s, i)) ev.push(...act(s, i, { t: 'draw' }));
-      this.dueAt[i] = owed(s, i) ? this.dueAt[i] || now : 0;
     });
-    if (this.state.phase === 'over') this.seats[this.state.loser].losses++;
+    if (s.phase === 'over') {
+      this.seats[s.loser].losses++;
+      this.log.push({ order: s.order.slice(), loser: s.loser });
+    }
     this.push(ev);
     return true;
   }
@@ -76,6 +74,7 @@ export class Match {
   view(seat) {
     const v = viewFor(this.state, seat);
     v.round = this.round;
+    v.log = this.log;
     v.matchLoser = this.matchLoser();
     v.timeLeft = this.deadline ? Math.max(0, this.deadline - Date.now()) : 0;
     v.players.forEach((p, i) => {
@@ -112,7 +111,7 @@ export class Match {
       if (auto(s.turn)) {
         // Leave time to read what just happened.
         const heavy = events.some(e => ['burn', 'take', 'shil', 'flip', 'blind', 'start'].includes(e.e));
-        this.plan(s.turn, Math.max(heavy ? 2000 : 1150, s.players.some((_, i) => owed(s, i)) ? DRAW_TIME : 0));
+        this.plan(s.turn, heavy ? 2000 : 1150);
       } else this.limit(s.turn, resume);
     }
     this.wake(this.next ? this.next.at : null);

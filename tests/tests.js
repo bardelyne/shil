@@ -90,34 +90,31 @@ test('you draw by hand, back to 3 and never above', () => {
   const t = table([[4, 5, 6, 7, 7], [1]], [2], { stock: [10].map(C) });
   play(t, 0, 4); eq([owed(t, 0), act(t, 0, { t: 'draw' })], [0, null]);
 });
-test('forgetting to draw costs 3 cards once the next player plays', () => {
-  const make = () => { const s = table([[4, 6, 7], [5, 5, 9], [1]], [2], { stock: [10, 11, 12, 13, 1].map(C) }); play(s, 0, 4); return s; };
-  const s = make(); eq(play(s, 1, 9).pop(), { e: 'forgot', p: 0, n: 3 });
-  eq([s.players[0].hand.length, owed(s, 0), owed(s, 1)], [2, 0, 1], 'nothing is drawn yet');
-  eq(act(s, 0, { t: 'draw' }), null, 'not before their turn');
-  act(s, 1, { t: 'draw' }); s.players[2].hand.push(C(13)); play(s, 2, 13);
-  eq([s.turn, owed(s, 0), viewFor(s, 0).fine, viewFor(s, 0).canTake], [0, 3, true, false]);
-  eq(act(s, 0, { t: 'draw' }), [{ e: 'draw', p: 0, n: 3 }]); eq([s.players[0].hand.length, owed(s, 0), s.players[0].fine], [5, 0, false]);
-  const e = make(); play(e, 1, 9); e.stock = []; e.turn = 0; e.pile = [C(2)]; eq([owed(e, 0), !!play(e, 0, 6), e.players[0].fine], [0, true, false], 'no stock left');
-  const d = make(); act(d, 0, { t: 'draw' }); play(d, 1, 9); eq(d.players[0].hand.length, 3);
-  const g = make(); act(g, 1, { t: 'play', ids: [g.players[1].hand[2].id] }, Math.random, new Set([0])); eq(g.players[0].hand.length, 3, 'spared');
-  const bad = make(); eq(act(bad, 1, { t: 'play', ids: [999] }), null); eq(owed(bad, 0), 1, 'a refused move costs nothing');
+test('you can draw any time until you play again, and the next player playing costs nothing', () => {
+  const make = () => { const s = table([[4, 6, 7], [5, 5, 9], [13, 13, 13]], [2], { stock: [10, 11, 12, 13, 1].map(C) }); play(s, 0, 4); return s; };
+  const s = make(); eq(play(s, 1, 9).map(e => e.e), ['play']); eq([s.players[0].hand.length, owed(s, 0)], [2, 1], 'no penalty yet');
+  eq(act(s, 0, { t: 'draw' }), [{ e: 'draw', p: 0, n: 1 }], 'on someone else\'s turn');
+  const o = make(); play(o, 1, 9); play(o, 2, 13); eq(o.turn, 0); act(o, 0, { t: 'draw' }); eq([o.players[0].hand.length, owed(o, 0), o.turn], [3, 0, 0], 'or on your own');
 });
-test('throwing without drawing costs 3 cards and ends the turn', () => {
-  const at = (hands, pile, extra) => { const s = table(hands, pile, { stock: [10, 11, 12, 13, 1].map(C), ...extra }); s.players[0].fine = true; return s; };
+test('throwing again without having drawn costs 3 cards and the turn', () => {
+  const at = (hands, pile, extra) => { const s = table(hands, pile, { stock: [10, 11, 12, 13, 1].map(C), ...extra }); s.players[0].due = true; return s; };
   const s = at([[4, 6], [1], [1]], [2]);
-  eq(play(s, 0, 4).map(e => [e.e, e.n]), [['play', undefined], ['hasty', 3]]);
-  eq([s.players[0].hand.length, s.pile.length, s.turn, owed(s, 0), s.players[0].fine], [4, 2, 1, 0, false]);
+  eq(play(s, 0, 4).map(e => [e.e, e.n]), [['play', undefined], ['forgot', 3]]);
+  eq([s.players[0].hand.length, s.pile.length, s.turn, owed(s, 0)], [4, 2, 1, 0]);
   const b = at([[8, 6], [1], [1]], [2]); play(b, 0, 8); eq([b.pile.length, b.turn], [0, 1], 'a burn gives no extra go');
   const k = at([[6, 1], [1]], [2]); play(k, 0, 6); eq(k.turn, 1, 'nor does a skip');
   const o = at([[4], [1], [1]], [2]); o.players[0].down = []; play(o, 0, 4); eq([o.players[0].out, o.players[0].hand.length], [false, 3], 'not out');
   const h = at([[SHIL, 4], [1], [1]], [2]); play(h, 0, SHIL); eq([h.phase, h.players[0].hand.length], ['target', 4]); act(h, 0, { t: 'target', target: 2 }); eq(h.turn, 1);
-  const u = at([[], [1]], [2]); u.players[0].up = [C(4)]; eq(act(u, 0, { t: 'play', ids: [u.players[0].up[0].id] }), null, 'only from the hand');
+  const u = at([[], [1]], [2]); u.players[0].up = [C(4)]; act(u, 0, { t: 'play', ids: [u.players[0].up[0].id] }); eq([u.players[0].hand.length, u.turn], [3, 1], 'also from the visible row');
+  const d = at([[], [1]], [2]); d.players[0].down = [C(4), C(5)]; act(d, 0, { t: 'blind', i: 0 }); eq([d.players[0].hand.length, d.turn], [3, 1], 'also a hidden card');
   const bad = at([[3, 6], [1]], [5]); eq([play(bad, 0, 6), bad.players[0].hand.length], [null, 2], 'a card that does not fit costs nothing');
+  const e = at([[4, 6], [1]], [2], { stock: [] }); eq(play(e, 0, 4).length, 1, 'no stock, nothing to forget');
+  const full = at([[4, 6, 7, 9], [1]], [2]); eq(play(full, 0, 4).length, 1, 'nor with 3 or more cards');
+  const t = at([[3, 4], [1]], [12]); eq(act(t, 0, { t: 'take' }).length, 1, 'taking the pile is not a throw');
 });
 test('after a burn you can draw first and keep your extra turn', () => {
   const s = table([[8, 6, 7], [1]], [2], { stock: [10, 11].map(C) }); play(s, 0, 8);
-  eq([s.turn, act(s, 0, { t: 'take' })], [0, null]); act(s, 0, { t: 'draw' }); eq(!!play(s, 0, 6), true);
+  eq(s.turn, 0); act(s, 0, { t: 'draw' }); play(s, 0, 6); eq([s.players[0].hand.length], [2]);
 });
 test('different numbers cannot be played together', () => {
   const s = table([[4, 6], [1]], [2]);
@@ -191,7 +188,7 @@ test('Shil can be answered with another Shil', () => {
   const make = (extra = {}) => { const s = table([[SHIL, 1], [SHIL, 1], [1]], [3, 7, 9], { stock: [10, 11, 12, 13].map(C), ...extra }); play(s, 0, SHIL); return s; };
   const s = make(); eq(act(s, 0, { t: 'target', target: 1 }).map(e => e.e), ['aim']); eq([s.phase, s.turn, viewFor(s, 1).by], ['answer', 1, 0]);
   eq([act(s, 0, { t: 'accept' }), play(s, 1, 1), act(s, 1, { t: 'take' })], [null, null, null]);
-  eq(play(s, 1, SHIL).map(e => e.e), ['play', 'answer']); eq([s.phase, s.turn, s.burned, owed(s, 0), owed(s, 1)], ['target', 1, 2, 2, 2], 'nobody forgot to draw');
+  eq(play(s, 1, SHIL).map(e => e.e), ['play', 'answer']); eq([s.phase, s.turn, s.burned, owed(s, 0), owed(s, 1)], ['target', 1, 2, 2, 2]);
   eq(act(s, 1, { t: 'target', target: 0 }).map(e => e.e), ['shil']); eq([s.players[0].hand.length, s.phase, s.turn], [4, 'play', 1], 'the turn passes as usual');
   const a = make(); act(a, 0, { t: 'target', target: 1 }); act(a, 1, { t: 'accept' }); eq([a.players[1].hand.length, a.turn, a.chain], [5, 1, null]);
   const n = make(); act(n, 0, { t: 'target', target: 2 }); eq([n.phase, n.players[2].hand.length], ['play', 4], 'no Shil, no answer');
@@ -330,7 +327,7 @@ online('coming back while a bot is about to play for you cancels its move', () =
   for (const [name, setUp] of Object.entries(moments)) {
     const L = lounge({ nap: false });
     const a = L.join('Ann', { create: true }), b = L.join('Bob'); L.join('Cat'); a.say({ t: 'start' });
-    const m = L.room.match; m.state.players.forEach(p => { p.ready = true; p.due = p.fine = false; });
+    const m = L.room.match; m.state.players.forEach(p => { p.ready = true; p.due = false; });
     m.state.turn = 1; m.state.players[1].hand = [SHIL, 5, 9].map(C); setUp(m.state); m.push([]); L.room.settle();
     b.drop(); const due = L.at; eq([m.next.seat, due - clock <= 10000], [1, true], name + ': the bot is waiting to play');
     clock = due - 1; const b2 = L.join('Bob');
@@ -340,7 +337,7 @@ online('coming back while a bot is about to play for you cancels its move', () =
     b2.say({ t: 'act', a: move[name](m.state.players[1].hand) }); eq(JSON.stringify(m.state) !== before, true, name + ': you play it yourself');
     // One moment too late: the bot has played, and you simply carry on from there.
     const K = lounge({ nap: false }); const c = K.join('Ann', { create: true }), d = K.join('Bob'); K.join('Cat'); c.say({ t: 'start' });
-    const k = K.room.match; k.state.players.forEach(p => { p.ready = true; p.due = p.fine = false; });
+    const k = K.room.match; k.state.players.forEach(p => { p.ready = true; p.due = false; });
     k.state.turn = 1; k.state.players[1].hand = [SHIL, 5, 9].map(C); setUp(k.state); k.push([]); K.room.settle();
     d.drop(); K.ring(); const d2 = K.join('Bob'); eq(d2.last().view.hand.map(x => x.id), k.state.players[1].hand.map(x => x.id), name + ': what the bot left');
     eq(d2.last().view.players[1].away, false);
@@ -413,6 +410,15 @@ online('junk and floods do not hurt the room', () => {
 
 let answered = 0;
 const stats = {};
+test('the rounds log keeps every place until a new match starts', () => {
+  const m = new Match([0, 1, 2].map(i => ({ name: 'P' + i, kind: 'remote' })), () => {}, { timed: true, wake: () => {} });
+  const finish = () => { Object.assign(m.state, table([[4], [], [1, 1]], [2])); m.state.players[0].down = []; Object.assign(m.state.players[1], { down: [], out: true }); m.state.order = [1]; m.act(0, { t: 'play', ids: [m.state.players[0].hand[0].id] }); };
+  finish(); eq([m.view(0).log, m.view(2).log.length], [[{ order: [1, 0], loser: 2 }], 1]);
+  m.nextRound(); finish(); eq(m.view(1).log.length, 2);
+  const back = new Match(null, () => {}, { timed: true, wake: () => {}, saved: JSON.parse(JSON.stringify(m.save())) }); eq(back.view(0).log.length, 2, 'survives sleeping');
+  const old = JSON.parse(JSON.stringify(m.save())); delete old.log; eq(new Match(null, () => {}, { wake: () => {}, saved: old }).view(0).log, [], 'rooms from before the log');
+  m.nextRound(); finish(); eq([m.matchLoser(), m.view(0).log.length], [2, 3]); m.nextRound(); eq(m.view(0).log, []);
+});
 test('3000 bot games finish with every card accounted for', () => {
   for (let g = 0; g < 3000; g++) {
     const rnd = seeded(g), n = 2 + (g % 5);
@@ -426,7 +432,7 @@ test('3000 bot games finish with every card accounted for', () => {
       if (!act(s, seat, a, rnd)) throw new Error(`game ${g}: bot tried ${JSON.stringify(a)} in ${s.phase}`);
       if (owed(s, seat) && rnd() < 0.8) act(s, seat, { t: 'draw' }); // sometimes forgets
       const again = s.players[s.turn], loose = s.phase === 'play' && owed(s, s.turn) && again.hand.find(c => fits(c.v, pileValue(s.pile)));
-      if (loose && rnd() < 0.3 && !act(s, s.turn, { t: 'play', ids: [loose.id] }, rnd)) throw new Error('hasty throw refused');
+      if (loose && rnd() < 0.3 && !act(s, s.turn, { t: 'play', ids: [loose.id] }, rnd)) throw new Error('forgetful throw refused');
       const total = s.stock.length + s.pile.length + s.burned + s.players.reduce((t, p) => t + cardsLeft(p), 0);
       if (total !== 64) throw new Error(`game ${g}: ${total} cards`);
       if (++moves > 5000) throw new Error(`game ${g} with ${n} players never ends`);

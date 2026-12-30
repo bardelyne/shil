@@ -13,18 +13,18 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+Bhaijaan+2:wght@600;800&family=Readex+Pro:wght@400;600&display=swap">
-<link rel="stylesheet" href="style.css?v=b3ffde1786">
+<link rel="stylesheet" href="style.css?v=94ddbdbe38">
 <!-- The ?v= stamps are written by stamp.py -->
 <script type="importmap">
 {
   "imports": {
     "./js/bot.js": "./js/bot.js?v=0ebcec6fe2",
     "./js/drag.js": "./js/drag.js?v=b9b32408b9",
-    "./js/engine.js": "./js/engine.js?v=ca594c9494",
+    "./js/engine.js": "./js/engine.js?v=6d0e497a6d",
     "./js/fx.js": "./js/fx.js?v=abf4807100",
     "./js/home.js": "./js/home.js?v=f276ad8010",
-    "./js/host.js": "./js/host.js?v=94ddaf8e20",
-    "./js/i18n.js": "./js/i18n.js?v=fa25b9bd7e",
+    "./js/host.js": "./js/host.js?v=4c81e0a2c1",
+    "./js/i18n.js": "./js/i18n.js?v=5c27ed67c6",
     "./js/net.js": "./js/net.js?v=48b662a5bb",
     "./js/sound.js": "./js/sound.js?v=feaa0a9b99",
     "./js/text.js": "./js/text.js?v=a60a26371a"
@@ -99,6 +99,7 @@
     <button class="link" id="leave" data-t="leave"></button>
     <p id="status" role="status"></p>
     <div>
+      <button class="link" data-open="log" data-t="log"></button>
       <button class="link" id="mute" aria-pressed="false" data-t="sound"></button>
       <button class="link" data-open="rules" aria-label="?">?</button>
     </div>
@@ -132,6 +133,14 @@
   </div>
 </main>
 
+<dialog id="log">
+  <div class="sheet small">
+    <h2 data-t="log"></h2>
+    <ol class="rounds" id="rounds"></ol>
+    <button class="btn hot" data-close data-t="close"></button>
+  </div>
+</dialog>
+
 <dialog id="rules">
   <div class="sheet">
     <h2 data-t="rules"></h2>
@@ -148,7 +157,10 @@
     <ol class="people" id="scores"></ol>
     <button class="btn hot" id="next"></button>
     <p class="note" id="nextWait" data-t="waitHost"></p>
-    <button class="link" id="resultLeave" data-t="leave"></button>
+    <div class="links">
+      <button class="link" data-open="log" data-t="log"></button>
+      <button class="link" id="resultLeave" data-t="leave"></button>
+    </div>
   </div>
 </dialog>
 
@@ -162,6 +174,6 @@
   </div>
 </dialog>
 
-<script type="module" src="js/ui.js?v=9bb8a724d9"></script>
+<script type="module" src="js/ui.js?v=cc05bd2ced"></script>
 </body>
 </html>

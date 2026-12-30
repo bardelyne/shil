@@ -212,6 +212,7 @@ function onView(v, events) {
   turnEnds = v.timeLeft ? Date.now() + v.timeLeft : 0;
   turning = !still() && events.some(e => e.e === 'reverse');
   render();
+  if ($('log').open) renderLog();
   showTrade();
   play(events, from, before);
   dropped.clear();
@@ -336,12 +337,10 @@ function stack(n, label, tag = 'div') {
 }
 
 function renderCenter() {
-  const stock = stack(view.stock, t('stock'), view.owe ? 'button' : 'div');
-  if (view.owe) {
-    stock.classList.add('draw');
-    stock.setAttribute('aria-label', t('draw', view.owe));
-    stock.onclick = drawNow;
-  }
+  // Always the same button, so it never gives away that you still have to draw.
+  const canDraw = view.stock && ['play', 'target', 'answer'].includes(view.phase) && !view.players[view.you].out;
+  const stock = stack(view.stock, t('stock'), canDraw ? 'button' : 'div');
+  if (canDraw) stock.onclick = drawNow;
   $('stock').replaceChildren(stock);
   $('burned').replaceChildren(stack(view.burned, t('burned')));
   $('burned').classList.add('ash');
@@ -395,7 +394,7 @@ function renderSlots(me) {
       if (drag.held.has(up.id)) b.style.visibility = 'hidden';
       s.append(b);
     } else if (me.downN > c) {
-      const live = z === 'down' && myTurn() && view.phase === 'play' && !view.owe;
+      const live = z === 'down' && myTurn() && view.phase === 'play';
       const b = cardBack(live ? 'button' : 'div');
       if (live) {
         b.classList.add('hint');
@@ -465,7 +464,7 @@ function showTrade() {
 
 const cardById = id => [...view.hand, ...view.players[view.you].up].find(c => c.id === id);
 const canThrow = d => {
-  if (!myTurn() || (view.owe && zone() !== 'hand')) return false;
+  if (!myTurn()) return false;
   if (d.kind === 'blind') return view.phase === 'play' && zone() === 'down';
   const c = cardById(d.keys[0]);
   if (view.phase === 'answer') return c?.v === SHIL;
@@ -475,7 +474,6 @@ const canThrow = d => {
 function whyNot(d) {
   const c = cardById(d.keys[0]);
   if (view.phase === 'answer' && myTurn()) return t('answerHint', view.players[view.by].name);
-  if (view.owe) return t('drawFirst');
   if (!myTurn()) return view.turn >= 0 ? t('turnOf', view.players[view.turn].name) : '';
   if (view.phase === 'open') return t('openHint', view.first.v);
   const info = c && cardInfo(c.v);
@@ -543,7 +541,7 @@ function setupPick(b, c, inZone) {
     b.onclick = () => send({ t: 'play', ids: [c.id] });
     return;
   }
-  const live = inZone && myTurn() && (opening || (view.phase === 'play' && (!view.owe || zone() === 'hand')));
+  const live = inZone && myTurn() && (opening || view.phase === 'play');
   const ok = live && (opening ? c.v === view.first.v : fits(c.v, view.value));
   if (ok && racing()) {
     // No time to select and confirm in a race: one tap throws it.
@@ -560,7 +558,6 @@ function setupPick(b, c, inZone) {
 
 function pick(c, ok) {
   const info = cardInfo(c.v);
-  if (!ok && view.owe) { say(view.fine ? t('fineNow', view.owe) : t('drawFirst')); return; }
   if (!ok) { if (info) say(`${info[0]}: ${info[1]}`, 3500); return; }
   const all = [...view.hand, ...view.players[view.you].up];
   const first = all.find(x => x.id === picked[0]);
@@ -570,7 +567,7 @@ function pick(c, ok) {
   render();
 }
 
-const drawNow = () => send({ t: 'draw' });
+const drawNow = () => { if (view.owe) send({ t: 'draw' }); else say(t('noDraw')); };
 
 function playPicked() {
   if (!picked.length) return;
@@ -594,15 +591,10 @@ function renderActs(me) {
     hint.classList.add('strong');
     const mine = view.hand.find(c => c.v === view.first.v);
     if (mine) button(t('throwIt', view.first.v), () => send({ t: 'play', ids: [mine.id] }));
-  } else if (view.owe && view.phase === 'play') {
-    hint.textContent = view.fine ? t('fineNow', view.owe) : myTurn() ? t('drawFirst') : t('drawHint');
-    hint.classList.add('strong');
-    button(t('draw', view.owe), drawNow);
-    if (myTurn() && picked.length) button(t('play', picked.length), playPicked, '');
   } else if (!myTurn()) {
     const n = view.players[view.turn].name;
     const now = view.phase === 'target' ? t('targetOf', n) : view.phase === 'answer' ? t('answerOf', n) : t('turnOf', n);
-    hint.textContent = me.out ? `${t('overWin')} · ${now}` : view.fine && view.stock ? `${now} · ${t('fineLater')}` : now;
+    hint.textContent = me.out ? `${t('overWin')} · ${now}` : now;
   } else if (view.phase === 'answer') {
     hint.textContent = t('answerHint', view.players[view.by].name);
     hint.classList.add('strong');
@@ -884,7 +876,6 @@ function play(events, from, before) {
     if (e.e === 'start') lines.push(e.who.length > 1 ? t('race', e.v) : t('evStart', who, e.v));
     if (e.e === 'fastest') lines.push(t('evFastest', who));
     if (e.e === 'forgot') lines.push(t('evForgot', who, e.n));
-    if (e.e === 'hasty') lines.push(t('evHasty', who, e.n));
     if (e.e === 'blind' && !e.ok) lines.push(t('evBlindBad', who));
     if (e.e === 'take') lines.push(t('evTake', who, e.n));
     if (e.e === 'burn' && (e.why === 'four' || still())) lines.push(t(e.why === 'four' ? 'evFour' : 'evBurn'));
@@ -898,7 +889,7 @@ function play(events, from, before) {
   }
   if (lines.length) say(lines.join(' · '), 3200);
 
-  const loud = has('answer') ? 'shil' : ['over', 'shil', 'burn', 'take', 'out', 'skip', 'reverse', 'flip', 'forgot', 'hasty', 'play', 'draw'].find(k => has(k));
+  const loud = has('answer') ? 'shil' : ['over', 'shil', 'burn', 'take', 'out', 'skip', 'reverse', 'flip', 'forgot', 'play', 'draw'].find(k => has(k));
   if (still()) { sound(loud); return; }
   // The burn sound waits for the card to arrive.
   sound(loud === 'burn' ? 'play' : loud);
@@ -907,8 +898,8 @@ function play(events, from, before) {
 
   const played = has('play'), burn = has('burn'), shil = has('shil'), take = has('take'), blind = has('blind');
   for (const e of events) {
-    if (e.e === 'forgot' || e.e === 'hasty') quake(seatNode(e.p));
-    if (e.e !== 'draw' && e.e !== 'hasty') continue;
+    if (e.e === 'forgot') quake(seatNode(e.p));
+    if (e.e !== 'draw' && e.e !== 'forgot') continue;
     if (e.p !== view.you) dealTo(e.p, e.n);
     else if (before) drawCards(before);
   }
@@ -1009,6 +1000,25 @@ function play(events, from, before) {
 }
 
 // ---------- round result ----------
+// Every finished round of this match, newest first, with everyone's place in it.
+function renderLog() {
+  const log = view?.log || [];
+  const rows = log.map(({ order, loser }, r) => {
+    const li = el('li');
+    const list = el('ol');
+    [...order, loser].forEach((i, k) => {
+      const lost = i === loser;
+      const one = el('li', (lost ? 'lost' : 'p' + (k + 1)) + (i === view.you ? ' you' : ''));
+      const n = el('span', 'who', nameOf(i)); n.dir = 'auto';
+      one.append(el('b', 'place', lost ? t('last') : t('places')[k]), n);
+      list.append(one);
+    });
+    li.append(el('h3', '', t('roundN', r + 1)), list);
+    return li;
+  }).reverse();
+  $('rounds').replaceChildren(...(rows.length ? rows : [el('li', 'note', t('noRounds'))]));
+}
+
 function showResult() {
   if (!view || view.phase !== 'over') return;
   const chief = view.matchLoser;
@@ -1067,7 +1077,7 @@ $('result').addEventListener('cancel', e => e.preventDefault());
 $('next').onclick = () => { if (solo) solo.nextRound(); else room?.nextRound(); };
 $('mute').setAttribute('aria-pressed', soundOn());
 $('mute').onclick = () => $('mute').setAttribute('aria-pressed', toggleSound());
-document.querySelectorAll('[data-open]').forEach(b => { b.onclick = () => $(b.dataset.open).showModal(); });
+document.querySelectorAll('[data-open]').forEach(b => { b.onclick = () => { if (b.dataset.open === 'log') renderLog(); $(b.dataset.open).showModal(); }; });
 document.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => b.closest('dialog').close(); });
 document.querySelectorAll('[data-lang]').forEach(b => { b.onclick = () => { setLang(getLang() === 'ar' ? 'en' : 'ar'); applyText(); }; });
 document.addEventListener('keydown', e => {

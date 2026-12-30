@@ -49,7 +49,7 @@ export function newRound(seats, rnd = Math.random) {
   const stock = shuffle(buildDeck(), rnd);
   const players = seats.map(() => ({
     down: stock.splice(0, 3), up: stock.splice(0, 3), hand: stock.splice(0, 3),
-    ready: false, out: false, due: false, fine: false,
+    ready: false, out: false, due: false,
   }));
   return { phase: 'swap', players, stock, pile: [], burned: 0, turn: -1, dir: 1, order: [], loser: -1 };
 }
@@ -73,10 +73,9 @@ function step(s, from, steps) {
 }
 
 // How many cards a player has to draw now: back up to 3 after their last play,
-// or the penalty for having forgotten, which waits until it is their turn.
+// any time until they play again. Nothing on screen reminds them.
 export function owed(s, seat) {
   const p = s.players[seat];
-  if (p.fine) return s.phase === 'play' && s.turn === seat ? Math.min(FORGOT, s.stock.length) : 0;
   if (!p.due || p.out || !['play', 'target', 'answer'].includes(s.phase)) return 0;
   return Math.max(0, Math.min(HAND - p.hand.length, s.stock.length));
 }
@@ -85,7 +84,7 @@ function draw(s, seat, n) {
   const p = s.players[seat];
   n = Math.min(n, s.stock.length);
   for (let i = 0; i < n; i++) p.hand.push(s.stock.pop());
-  p.due = p.fine = false;
+  p.due = false;
   return n;
 }
 
@@ -215,7 +214,7 @@ function dump(s, seat, target, ev) {
   s.pile = [];
   ev.push({ e: 'shil', p: seat, target, n });
   if (s.players[target].out) {
-    Object.assign(s.players[target], { out: false, due: false, fine: false });
+    Object.assign(s.players[target], { out: false, due: false });
     s.order = s.order.filter(i => i !== target);
     ev.push({ e: 'back', p: target });
   }
@@ -235,16 +234,14 @@ function takePile(s, seat) {
 export function canTake(s, seat) {
   const p = s.players[seat];
   const zone = zoneOf(p);
-  if (zone === 'down' || !s.pile.length || owed(s, seat)) return false;
+  if (zone === 'down' || !s.pile.length) return false;
   const value = pileValue(s.pile);
   return !p[zone].some(c => fits(c.v, value));
 }
 
 // Applies one action for one seat. Returns a list of public events,
 // or null when the action is not allowed (the state is then unchanged).
-// `spare` lists seats that get a normal draw instead of the penalty, for when
-// the next player was too quick to give them a fair chance.
-export function act(s, seat, a, rnd = Math.random, spare = null) {
+export function act(s, seat, a, rnd = Math.random) {
   if (!s.players[seat] || !a || typeof a !== 'object') return null;
 
   if (a.t === 'draw') {
@@ -252,23 +249,7 @@ export function act(s, seat, a, rnd = Math.random, spare = null) {
     return n ? [{ e: 'draw', p: seat, n: draw(s, seat, n) }] : null;
   }
 
-  // Picking a target or answering a Shil does not count as the next player's move.
-  const late = s.phase === 'play' ? s.players.map((_, i) => i).filter(i => i !== seat && owed(s, i)) : [];
-  const ev = move(s, seat, a, rnd);
-  if (!ev || s.phase === 'over') return ev;
-  s.players[seat].fine = false; // nothing was left to draw
-  // Someone else has played, so anyone who had not drawn yet forgot to.
-  for (const i of late) {
-    if (spare?.has(i)) {
-      const n = owed(s, i);
-      if (n) ev.push({ e: 'draw', p: i, n: draw(s, i, n) });
-    } else {
-      s.players[i].due = false;
-      s.players[i].fine = true;
-      ev.push({ e: 'forgot', p: i, n: FORGOT });
-    }
-  }
-  return ev;
+  return move(s, seat, a, rnd);
 }
 
 function move(s, seat, a, rnd) {
@@ -327,9 +308,11 @@ function move(s, seat, a, rnd) {
   if (s.phase !== 'play') return null;
 
   const zone = zoneOf(p);
-  // You should draw first. Throwing from your hand anyway costs 3 cards and the turn.
-  const hasty = owed(s, seat) > 0;
-  if (hasty && (a.t !== 'play' || zone !== 'hand')) return null;
+  // Throwing a card without having drawn after the last one costs 3 cards and the turn.
+  const forgot = owed(s, seat) > 0;
+  const punish = () => { if (forgot) ev.push({ e: 'forgot', p: seat, n: draw(s, seat, FORGOT) }); };
+  // Not even a burn or a skip gives them another go.
+  const passOn = () => { if (forgot && s.phase === 'play' && s.turn === seat) s.turn = step(s, seat, 1); };
 
   if (a.t === 'play') {
     if (zone === 'down' || !Array.isArray(a.ids) || !a.ids.length) return null;
@@ -340,10 +323,9 @@ function move(s, seat, a, rnd) {
     if (!fits(cards[0].v, pileValue(s.pile))) return null;
     p[zone] = p[zone].filter(c => !ids.has(c.id));
     ev.push({ e: 'play', p: seat, cards, zone });
-    if (hasty) ev.push({ e: 'hasty', p: seat, n: draw(s, seat, FORGOT) });
+    punish();
     land(s, seat, cards, ev);
-    // Not even a burn or a skip gives another go.
-    if (hasty && s.phase === 'play' && s.turn === seat) s.turn = step(s, seat, 1);
+    passOn();
     return ev;
   }
 
@@ -354,7 +336,9 @@ function move(s, seat, a, rnd) {
     ev.push({ e: 'blind', p: seat, card, ok });
     if (ok) {
       ev.push({ e: 'play', p: seat, cards: [card], zone });
+      punish();
       land(s, seat, [card], ev);
+      passOn();
     } else {
       p.hand.push(card);
       ev.push({ e: 'take', p: seat, n: takePile(s, seat) + 1 });
@@ -390,7 +374,6 @@ export function viewFor(s, seat) {
     hand: s.players[seat] ? s.players[seat].hand.slice() : [],
     first: s.phase === 'open' ? s.first : null,
     owe: s.players[seat] ? owed(s, seat) : 0,
-    fine: !!s.players[seat]?.fine,
     by: s.phase === 'answer' ? s.chain[s.chain.length - 1] : -1,
     canTake: s.phase === 'play' && s.turn === seat && canTake(s, seat),
     players: s.players.map(p => ({
