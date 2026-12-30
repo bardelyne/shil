@@ -43,7 +43,7 @@ export function botMove(view, rnd = Math.random) {
   if (view.phase === 'answer') {
     // Worth a Shil only when the pile would hurt.
     const card = (view.hand.length ? view.hand : me.up).find(c => c.v === SHIL);
-    return view.pileCount >= 3 || left(me) <= 3 ? { t: 'play', ids: [card.id] } : { t: 'accept' };
+    return card && (view.pileCount >= 3 || left(me) <= 3) ? { t: 'play', ids: [card.id] } : { t: 'accept' };
   }
 
   if (view.owe) return { t: 'draw' };

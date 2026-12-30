@@ -206,6 +206,7 @@ function aim(s, seat, target, ev) {
   if (!answers(s.players[target]).length) return dump(s, seat, target, ev);
   s.phase = 'answer';
   s.turn = target;
+  ev.push({ e: 'aim', p: seat, target }); // also starts a fresh clock for the target
 }
 
 function dump(s, seat, target, ev) {

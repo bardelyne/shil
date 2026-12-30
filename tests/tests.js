@@ -1,6 +1,7 @@
 // Open tests/index.html through any local web server to run these.
 import { FLIP, SHIL, buildDeck, newRound, act, owed, fits, pileValue, viewFor, cardsLeft } from '../js/engine.js';
 import { botMove } from '../js/bot.js';
+import { Match } from '../js/host.js';
 import { Room } from '../server/room.js';
 
 const lines = [];
@@ -181,7 +182,7 @@ test('Shil can bring back a player who already got out', () => {
 });
 test('Shil can be answered with another Shil', () => {
   const make = (extra = {}) => { const s = table([[SHIL, 1], [SHIL, 1], [1]], [3, 7, 9], { stock: [10, 11, 12, 13].map(C), ...extra }); play(s, 0, SHIL); return s; };
-  const s = make(); eq(act(s, 0, { t: 'target', target: 1 }), []); eq([s.phase, s.turn, viewFor(s, 1).by], ['answer', 1, 0]);
+  const s = make(); eq(act(s, 0, { t: 'target', target: 1 }).map(e => e.e), ['aim']); eq([s.phase, s.turn, viewFor(s, 1).by], ['answer', 1, 0]);
   eq([act(s, 0, { t: 'accept' }), play(s, 1, 1), act(s, 1, { t: 'take' })], [null, null, null]);
   eq(play(s, 1, SHIL).map(e => e.e), ['play', 'answer']); eq([s.phase, s.turn, s.burned, owed(s, 0), owed(s, 1)], ['target', 1, 2, 2, 2], 'nobody forgot to draw');
   eq(act(s, 1, { t: 'target', target: 0 }).map(e => e.e), ['shil']); eq([s.players[0].hand.length, s.phase, s.turn], [4, 'play', 1], 'the turn passes as usual');
@@ -192,6 +193,16 @@ test('Shil can be answered with another Shil', () => {
   play(l, 0, SHIL); act(l, 0, { t: 'target', target: 1 }); play(l, 1, SHIL); act(l, 1, { t: 'target', target: 2 });
   eq([l.order, l.phase, l.loser], [[0, 1], 'over', 2], 'both were on their last card');
   const u = table([[SHIL, 1], [], [1]], [3]); u.players[1].up = [C(SHIL)]; play(u, 0, SHIL); act(u, 0, { t: 'target', target: 1 }); eq(u.phase, 'answer', 'from the visible row once the hand is empty');
+});
+test('a bot whose cards change while it answers does not get stuck', () => {
+  const s = table([[SHIL, 1], [], [1]], [3, 7, 9], { stock: [10, 11, 12].map(C) }); s.players[1].up = [C(SHIL)];
+  play(s, 0, SHIL); s.players[1].due = true; act(s, 0, { t: 'target', target: 1 }); act(s, 1, { t: 'draw' });
+  const a = botMove(viewFor(s, 1)); eq(a, { t: 'accept' }); eq(!!act(s, 1, a), true);
+});
+test('whoever answers a Shil gets a full turn of time', () => {
+  const m = new Match([0, 1, 2].map(i => ({ name: 'P' + i, kind: 'remote' })), () => {}, { timed: true, wake: () => {} });
+  m.state = table([[SHIL, 1], [SHIL, 1], [1]], [3, 7, 9]); m.act(0, { t: 'play', ids: [m.state.players[0].hand[0].id] });
+  m.deadline = Date.now() + 1000; m.act(0, { t: 'target', target: 1 }); eq([m.state.phase, m.deadline - Date.now() > 50000], ['answer', true]);
 });
 test('Shil as a last card still picks a target before you leave', () => {
   const s = table([[SHIL], [1], [1]], [3, 7]); s.players[0].down = [];
