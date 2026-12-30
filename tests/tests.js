@@ -319,6 +319,33 @@ online('no message ever contains a card its player may not see', () => {
     if (g === 24) lines.push(`      ${checked} messages checked, about ${Math.round(L.writes)} saves in the last round`);
   }
 });
+online('coming back while a bot is about to play for you cancels its move', () => {
+  // b's turn in each kind of moment a bot could be deciding.
+  const moments = {
+    play: s => { s.phase = 'play'; s.pile = [C(3)]; },
+    target: s => { s.phase = 'target'; s.chain = [1]; s.pile = [C(3), C(7)]; },
+    answer: s => { s.phase = 'answer'; s.chain = [0]; s.pile = [C(3), C(7)]; },
+  };
+  const move = { play: h => ({ t: 'play', ids: [h[1].id] }), target: () => ({ t: 'target', target: 2 }), answer: () => ({ t: 'accept' }) };
+  for (const [name, setUp] of Object.entries(moments)) {
+    const L = lounge({ nap: false });
+    const a = L.join('Ann', { create: true }), b = L.join('Bob'); L.join('Cat'); a.say({ t: 'start' });
+    const m = L.room.match; m.state.players.forEach(p => { p.ready = true; p.due = p.fine = false; });
+    m.state.turn = 1; m.state.players[1].hand = [SHIL, 5, 9].map(C); setUp(m.state); m.push([]); L.room.settle();
+    b.drop(); const due = L.at; eq([m.next.seat, due - clock <= 10000], [1, true], name + ': the bot is waiting to play');
+    clock = due - 1; const b2 = L.join('Bob');
+    const before = JSON.stringify(m.state);
+    eq([m.next.seat, m.next.at - clock], [1, 60000], name + ': a full turn of your own');
+    clock = due + 5; L.room.alarm(); eq(JSON.stringify(m.state), before, name + ': a late alarm plays nothing');
+    b2.say({ t: 'act', a: move[name](m.state.players[1].hand) }); eq(JSON.stringify(m.state) !== before, true, name + ': you play it yourself');
+    // One moment too late: the bot has played, and you simply carry on from there.
+    const K = lounge({ nap: false }); const c = K.join('Ann', { create: true }), d = K.join('Bob'); K.join('Cat'); c.say({ t: 'start' });
+    const k = K.room.match; k.state.players.forEach(p => { p.ready = true; p.due = p.fine = false; });
+    k.state.turn = 1; k.state.players[1].hand = [SHIL, 5, 9].map(C); setUp(k.state); k.push([]); K.room.settle();
+    d.drop(); K.ring(); const d2 = K.join('Bob'); eq(d2.last().view.hand.map(x => x.id), k.state.players[1].hand.map(x => x.id), name + ': what the bot left');
+    eq(d2.last().view.players[1].away, false);
+  }
+});
 online('the homepage can ask whether a game is still there, without touching it', () => {
   const L = lounge();
   const peek = key => { const ws = L.connect(); ws.say({ t: 'peek', key }); eq(ws.open, false, 'hangs up'); return ws.last(); };
