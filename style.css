@@ -285,11 +285,13 @@ button.stack { background: none; border: 0; padding: 0; }
 .zone.laid { padding: 4px 14px 10px; border: 1px solid var(--edge); border-radius: 12px; background: linear-gradient(rgb(23 27 34 / .85), rgb(14 16 21 / .85)); }
 .zone.laid.live { border-color: var(--ember); }
 .hand {
-  --room: min(100vw - 24px, 1080px);
+  --room: min(100vw - 44px, 1080px); /* with its padding, still inside the screen */
   --step: clamp(30px, calc((var(--room) - var(--cw)) / max(1, var(--count) - 1)), calc(var(--cw) + 8px));
-  display: flex; max-width: 100%; min-height: calc(var(--cw) * 442 / 326 + 28px); padding: 16px 14px 12px;
-  overflow-x: auto; overflow-y: hidden;
+  display: flex; min-width: 0; max-width: 100%; min-height: calc(var(--cw) * 442 / 326 + 28px); padding: 16px 14px 12px;
 }
+/* Scrolling also cuts off what sticks out, so only a hand that must scroll does, and it lies flat. */
+.hand.long { overflow-x: auto; overflow-y: hidden; }
+.hand.long .card { rotate: none !important; translate: none !important; }
 .hand .card + .card { margin-left: calc(var(--step) - var(--cw)); }
 .my-turn button.card:not(.dim):hover { transform: perspective(700px) translateY(-9px) rotateX(9deg) scale(1.04); filter: brightness(1.18); }
 .card.dim { filter: brightness(.45) saturate(.5); }
@@ -420,6 +422,7 @@ dialog:has(.small) { width: min(94vw, 400px); }
   .zone.laid { padding: 0 8px 4px; }
   .hand { min-height: 0; padding-block: 10px 6px; }
   .hand { --room: calc(100vw - 250px); min-width: 0; }
+  .hand .card { translate: none !important; } /* no height to spare for the curve */
   .acts { min-height: 50px; padding-top: 4px; }
   .side { --cw: 36px; }
   .stack { font-size: 11px; }

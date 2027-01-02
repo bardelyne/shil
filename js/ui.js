@@ -519,7 +519,13 @@ function renderHand(me) {
   fitHand();
 }
 // A hand too wide for the screen scrolls sideways, so only upward drags lift a card.
-const fitHand = () => $('hand').classList.toggle('long', $('hand').scrollWidth > $('hand').clientWidth + 1);
+const fitHand = () => {
+  const box = $('hand'), at = box.scrollLeft;
+  box.classList.remove('long'); // measure it fanned out, as it would be
+  if (box.scrollWidth <= box.clientWidth + 1) return;
+  box.classList.add('long');
+  box.scrollLeft = at;
+};
 addEventListener('resize', fitHand);
 
 // ---------- trading and dragging ----------
