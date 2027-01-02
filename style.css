@@ -248,8 +248,7 @@ input {
 .pile .card { position: absolute; inset: 0; width: 100%; transform: rotate(var(--tilt)); }
 /* A See-through card on top of another one is glass: only its glow covers what is
    below. It sits a little lower, so the number it shows can still be read. */
-.pile .glass { mix-blend-mode: screen; box-shadow: none; opacity: .85; translate: calc(13% + var(--nth) * 5%) calc(13% + var(--nth) * 3%); }
-.pile .glass:has(+ .glass) { opacity: .3; }
+.pile .glass { mix-blend-mode: screen; box-shadow: none; opacity: .85; translate: 13% 13%; }
 .side { --cw: clamp(40px, min(12vw, 15dvh), 104px); }
 .stack { display: grid; justify-items: center; font-size: 13px; color: var(--dust); }
 .stack b { font: 800 20px/1.3 var(--display); color: var(--bone); }

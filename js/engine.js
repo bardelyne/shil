@@ -32,11 +32,13 @@ export function shuffle(cards, rnd = Math.random) {
 }
 
 // The number the next player has to answer, or null when the pile is empty.
-// See-through (9) and Flip cards show whatever lies beneath them.
+// See-through (9) and Flip cards show whatever lies beneath them. But a 9 right on
+// another 9, or one a Flip card brought up (`up`), counts as 9.
 export function pileValue(pile) {
   if (!pile.length) return null;
   for (let i = pile.length - 1; i >= 0; i--) {
-    if (pile[i].v !== 9 && pile[i].v !== FLIP) return pile[i].v;
+    const c = pile[i];
+    if (c.v !== FLIP && (c.v !== 9 || c.up || pile[i - 1]?.v === 9)) return c.v;
   }
   return pile.some(c => c.v === 9) ? 9 : 0;
 }
@@ -161,7 +163,9 @@ function land(s, seat, cards, ev) {
   if (v === FLIP) {
     for (const c of cards) {
       s.pile.push(c);
-      if (s.pile.length > 1) s.pile.push(s.pile.shift());
+      if (s.pile.length < 2) continue;
+      const low = s.pile.shift();
+      s.pile.push(low.v === 9 ? { ...low, up: true } : low);
     }
     ev.push({ e: 'flip', p: seat, card: s.pile[s.pile.length - 1] });
     return finish(s, seat, ev);
@@ -220,9 +224,7 @@ function aim(s, seat, target, ev) {
 }
 
 function dump(s, seat, target, ev) {
-  const n = s.pile.length;
-  s.players[target].hand.push(...s.pile);
-  s.pile = [];
+  const n = takePile(s, target);
   ev.push({ e: 'shil', p: seat, target, n });
   if (s.players[target].out) {
     Object.assign(s.players[target], { out: false, due: false });
@@ -237,7 +239,7 @@ function dump(s, seat, target, ev) {
 
 function takePile(s, seat) {
   const n = s.pile.length;
-  s.players[seat].hand.push(...s.pile);
+  s.players[seat].hand.push(...s.pile.map(({ id, v }) => ({ id, v })));
   s.pile = [];
   return n;
 }

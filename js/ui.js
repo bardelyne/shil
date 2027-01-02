@@ -355,13 +355,13 @@ function renderCenter() {
   $('burned').replaceChildren(stack(view.burned, t('burned')));
   $('burned').classList.add('ash');
   const tilt = id => ((id * 37) % 17) - 8;
-  let angle = 0, nth = 0;
+  let angle = 0;
   $('pile').replaceChildren(...view.pileTop.map((c, i, top) => {
     const d = cardFace(c, 'div');
-    // A 9 lies straight on the card it shows.
-    const glass = c.v === 9 && view.pileCount > top.length - i;
-    if (glass) { d.classList.add('glass'); d.style.setProperty('--nth', nth++); }
-    else { angle = tilt(c.id); nth = 0; }
+    // A 9 lies straight on the card it shows, unless it counts as 9 itself.
+    const glass = c.v === 9 && !c.up && top[i - 1]?.v !== 9 && view.pileCount > top.length - i;
+    if (glass) d.classList.add('glass');
+    else angle = tilt(c.id);
     d.style.setProperty('--tilt', angle + 'deg');
     return d;
   }));

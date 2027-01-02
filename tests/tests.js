@@ -71,7 +71,16 @@ test('5 goes on lower numbers and must be answered with 5 or less', () => {
   eq([fits(5, 4), fits(5, 5), fits(5, 6), fits(3, 5), fits(6, 5), fits(13, 5)], [true, true, false, true, false, false]);
 });
 test('see-through shows the card beneath, or counts as 9 alone', () => {
-  eq([pileValue([C(9)]), pileValue([C(12), C(9)]), pileValue([C(5), C(9), C(9)])], [9, 12, 5]);
+  eq([pileValue([C(9)]), pileValue([C(12), C(9)]), pileValue([C(4), C(9), C(FLIP)])], [9, 12, 4]);
+});
+test('a 9 on another 9, or brought up by a flip, counts as 9', () => {
+  eq([pileValue([C(7), C(9), C(9)]), pileValue([C(5), C(9), C(9), C(9)])], [9, 9]);
+  const s = table([[FLIP, 1], [8, 9, 12]], [9, 4, 12]); play(s, 0, FLIP);
+  eq([s.pile.map(c => c.v), viewFor(s, 1).value], [[4, 12, FLIP, 9], 9]); eq(play(s, 1, 8), null); eq(!!play(s, 1, 9), true);
+  const two = table([[9, 9, 1], [1]], [3]); play(two, 0, 9, 2); eq(pileValue(two.pile), 9, 'two together');
+  const plain = table([[9, 1], [1]], [4, 12]); plain.pile = [C(12), C(4)]; play(plain, 0, 9); eq(pileValue(plain.pile), 4, 'one 9 is still see-through');
+  const t = table([[FLIP, 1], [1]], [9, 12]); play(t, 0, FLIP); act(t, 1, { t: 'take' });
+  eq(t.players[1].hand.some(c => 'up' in c), false, 'in the hand it is an ordinary 9 again');
 });
 test('the lowest card in hand is thrown first', () => {
   const s = table([[4, 6, 7], [0, 3, 9], [8, 11, 12]], [], { phase: 'swap', turn: -1 });
