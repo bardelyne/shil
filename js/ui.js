@@ -210,6 +210,7 @@ function onView(v, events) {
   drag.settle(d => (d.kind === 'swap' ? v.players[v.you].up.some(c => c.id === trade?.hand) : d.kind === 'blind' ? v.players[v.you].downN < d.downN : !mine.includes(d.keys[0])));
   picked = picked.filter(id => mine.includes(id));
   if (!v.hand.some(c => c.id === swapPick)) swapPick = null;
+  if (v.pileCount || before?.turn !== v.turn) warned = null;
   turnEnds = v.timeLeft ? Date.now() + v.timeLeft : 0;
   turning = !still() && events.some(e => e.e === 'reverse');
   render();
@@ -466,11 +467,19 @@ function showTrade() {
 }
 
 const cardById = id => [...view.hand, ...view.players[view.you].up].find(c => c.id === id);
+
+// A Shil on an empty pile is allowed but does nothing. The pile can vanish while
+// you are already holding the card, so the first try only warns you.
+let warned = null;
+const needless = c => c?.v === SHIL && view.phase === 'play' && !view.pileCount && warned !== c.id
+  && (view.hand.length ? view.hand : view.players[view.you].up).some(x => x.v !== SHIL);
+
 const canThrow = d => {
   if (!myTurn()) return false;
   if (d.kind === 'blind') return view.phase === 'play' && zone() === 'down';
   const c = cardById(d.keys[0]);
   if (view.phase === 'answer') return c?.v === SHIL;
+  if (needless(c)) return false;
   return !!c && (view.phase === 'open' ? c.v === view.first.v : view.phase === 'play' && fits(c.v, view.value));
 };
 
@@ -479,6 +488,7 @@ function whyNot(d) {
   if (view.phase === 'answer' && myTurn()) return t('answerHint', view.players[view.by].name);
   if (!myTurn()) return view.turn >= 0 ? t('turnOf', view.players[view.turn].name) : '';
   if (view.phase === 'open') return t('openHint', view.first.v);
+  if (needless(c)) { warned = c.id; return t('shilEmpty'); }
   const info = c && cardInfo(c.v);
   return info ? `${info[0]}: ${info[1]}` : $('need').textContent.split(' · ')[0];
 }
@@ -528,7 +538,7 @@ const drag = makeDrag($('mine'), {
       else swapCards(spot.id, d.keys[0], null, boxes[0]);
       return true;
     }
-    if (!canThrow(d)) { const why = whyNot(d); if (why) say(why, 3200); return false; }
+    if (!canThrow(d)) { const why = whyNot(d); if (why) say(why, 4200); return false; }
     if (d.kind === 'blind') { dropped.set('blind', boxes[0]); send({ t: 'blind', i: d.i }); return true; }
     d.keys.forEach((id, i) => dropped.set(id, boxes[i]));
     send({ t: 'play', ids: d.keys });
@@ -574,6 +584,8 @@ const drawNow = () => { if (view.owe) send({ t: 'draw' }); else say(t('noDraw'))
 
 function playPicked() {
   if (!picked.length) return;
+  const c = cardById(picked[0]);
+  if (needless(c)) { warned = c.id; render(); say(t('shilEmpty'), 4200); return; }
   const ids = picked;
   send({ t: 'play', ids });
 }
@@ -1013,6 +1025,7 @@ function play(events, from, before) {
     if (e.e === 'flip') lines.push(t('evFlip'));
     if (e.e === 'shil') lines.push(t('evShil', nameOf(e.target), e.n));
     if (e.e === 'answer') lines.push(t('evAnswer', who));
+    if (e.e === 'play' && e.cards[0].v === SHIL && view.phase !== 'target' && !has('shil') && !has('aim') && !has('out')) lines.push(t('evWaste', who));
     if (e.e === 'back') lines.push(t('evBack', who));
     if (e.e === 'out') lines.push(t('evOut', who, t('places')[e.rank - 1]));
   }
@@ -1063,6 +1076,15 @@ function play(events, from, before) {
     });
     const v = played.cards[0].v;
     if (v === 0 || v === 5 || v === 9) setTimeout(() => callout(cardName(v), v === 5 ? '' : 'pale'), 380);
+  }
+
+  // A Shil never stays on the pile, so show it arriving and burning away.
+  if (played?.cards[0].v === SHIL && !shil) {
+    const n = ghost(art(SHIL), pileBox(), 0);
+    trail(n, 430);
+    flyIn(n, from[played.cards[0].id], { spin: -14 });
+    setTimeout(() => n.classList.add('burning'), 1000);
+    setTimeout(() => n.remove(), 2000);
   }
 
   const skip = has('skip'), reverse = has('reverse');
