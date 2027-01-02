@@ -1,5 +1,5 @@
 import { FLIP, SHIL, MIN_PLAYERS, MAX_PLAYERS, LOSSES_TO_END, fits } from './engine.js';
-import { Match } from './host.js';
+import { Match, BEAT_FIRST, BEAT } from './host.js';
 import { OnlineRoom, findGame } from './net.js';
 import { cleanCode, cleanName } from './text.js';
 import { t, setLang, getLang, cardInfo, cardName, SPECIALS, store, botNames } from './i18n.js';
@@ -103,6 +103,7 @@ function startSolo() {
 
 function resetTable() {
   dropDeal(); drag.cancel(); dropped.clear(); trade = null;
+  endStage();
   view = null; picked = []; swapPick = null;
   clearTimeout(resultTimer);
   $('banner').textContent = '';
@@ -204,6 +205,8 @@ function onView(v, events) {
   const before = view;
   const from = snapshot(events, v);
   view = v;
+  // Drawing (or a friend's connection) must not cut short the 6s and 7s being shown.
+  if (!events.every(e => e.e === 'draw')) setStage(events);
   if (events.some(e => e.e === 'deal')) resetForDeal();
   else if (v.phase !== 'swap') dropDeal();
   const mine = [...v.hand, ...v.players[v.you].up].map(c => c.id);
@@ -212,13 +215,12 @@ function onView(v, events) {
   if (!v.hand.some(c => c.id === swapPick)) swapPick = null;
   if (v.pileCount || before?.turn !== v.turn) warned = null;
   turnEnds = v.timeLeft ? Date.now() + v.timeLeft : 0;
-  turning = !still() && events.some(e => e.e === 'reverse');
   render();
   if ($('log').open) renderLog();
   showTrade();
   play(events, from, before);
   dropped.clear();
-  if (['play', 'open', 'answer'].includes(v.phase) && v.turn === v.you && (!before || before.turn !== v.you)) setTimeout(() => sound('turn'), 350);
+  if (!stage && ['play', 'open', 'answer'].includes(v.phase) && v.turn === v.you && (!before || before.turn !== v.you)) setTimeout(() => sound('turn'), 350);
   if (v.phase === 'over' && $('result').open) showResult(); // the host may have changed
   else if (v.phase === 'over') {
     clearTimeout(resultTimer);
@@ -249,33 +251,105 @@ function cardBack(tag = 'div') {
 }
 
 const racing = () => view.phase === 'open' && view.first.who.length > 1;
-const myTurn = () => view.turn === view.you || (view.phase === 'open' && view.first.who.includes(view.you));
+const myTurn = () => !stage && (view.turn === view.you || (view.phase === 'open' && view.first.who.includes(view.you)));
 const zone = () => (view.hand.length ? 'hand' : view.players[view.you].up.length ? 'up' : 'down');
 
 function render() {
   const me = view.players[view.you];
   $('game').dataset.phase = view.phase;
   $('game').classList.toggle('my-turn', myTurn());
-  if (!turning) setFlow();
+  setFlow();
   renderOpponents();
   renderCenter();
   renderSlots(me);
   renderHand(me);
   renderActs(me);
   dressDeal();
+  showFrost();
   tick();
 }
 
+// Several 6s or 7s act one card at a time. Until the last one has, `stage` holds
+// whose turn and which direction to show, and nobody's turn has started yet.
+let stage = null;
+function endStage() {
+  stage?.timers.forEach(clearTimeout);
+  stage = null;
+}
+function setStage(events) {
+  endStage();
+  const skip = events.find(e => e.e === 'skip'), reverse = events.find(e => e.e === 'reverse');
+  if (still() || !(skip || reverse)) return;
+  const n = skip ? skip.who.length : reverse.n ?? 1;
+  stage = { turn: (skip || reverse).p, dir: !skip && n % 2 ? -view.dir : view.dir, who: skip?.who, n, timers: [] };
+}
+function playStage(lines) {
+  const now = stage;
+  const tell = text => say([...lines, text].join(' · '), 3200);
+  const shout = (v, k, tone = '') => {
+    document.querySelectorAll('.callout.beat').forEach(n => n.remove());
+    callout(cardName(v) + (now.n > 1 ? ` ×${k}` : ''), 'beat ' + tone);
+  };
+  const skipOne = k => {
+    const i = now.who[k - 1];
+    now.turn = i;
+    $('opps').querySelectorAll('.seat').forEach(n => n.classList.toggle('turn', +n.dataset.seat === i));
+    freeze(i);
+    shout(6, k, 'pale');
+    sound('skip');
+    tell(t('evSkip', now.who.slice(0, k).map(nameOf).join(getLang() === 'ar' ? '، ' : ', ')));
+  };
+  const turnOnce = k => {
+    now.dir = -now.dir;
+    setFlow();
+    shout(7, k);
+    sound('reverse');
+    blaze(BEAT - 100);
+    const back = now.dir === 1 ? -1 : 1;
+    $('wheel').animate([{ transform: 'rotate(0)' }, { transform: `rotate(${back * 360}deg)` }], { duration: now.n > 1 ? BEAT : 1100, easing: 'cubic-bezier(.3,0,.15,1)' });
+    wave(center(pileBox()), pileBox().width * 2.6);
+    tell(t('evReverse') + (now.n > 1 ? ` ×${k}` : ''));
+  };
+  for (let k = 1; k <= now.n; k++) now.timers.push(setTimeout(() => (now.who ? skipOne : turnOnce)(k), BEAT_FIRST + (k - 1) * BEAT));
+  now.timers.push(setTimeout(() => {
+    stage = null;
+    render();
+    if (view.turn === view.you) sound('turn');
+  }, BEAT_FIRST + now.n * BEAT));
+}
+
+// A skipped player freezes for a moment, even if the table is redrawn meanwhile.
+const FREEZE = 1100;
+const frost = new Map(); // seat: when it froze
+function freeze(i) {
+  const n = seatNode(i);
+  if (!n) return;
+  wisps(center(rect(n)), 56, 40);
+  n.classList.remove('frozen'); void n.offsetWidth;
+  frost.set(i, Date.now());
+  showFrost();
+}
+function showFrost() {
+  for (const [i, at] of frost) {
+    const n = seatNode(i), left = at + FREEZE - Date.now();
+    if (left <= 0) { frost.delete(i); continue; }
+    if (!n || n.classList.contains('frozen')) continue;
+    n.style.animationDelay = `${left - FREEZE}ms`;
+    n.classList.add('frozen');
+    setTimeout(() => { if (frost.get(i) === at || !frost.has(i)) { n.classList.remove('frozen'); n.style.animationDelay = ''; } }, left);
+  }
+}
+
 // The wheel and its arrows turn the way play is going. They change direction from
-// where they are, so nothing jumps, and wait for a 7 to land first.
-let turning = false;
+// where they are, so nothing jumps.
 const FULL_TURNS = 2.1e9; // a whole number of turns for every ring, far from either end
 function setFlow() {
-  $('ring').classList.toggle('ccw', view.dir === 1);
+  const dir = stage ? stage.dir : view.dir;
+  $('ring').classList.toggle('ccw', dir === 1);
   for (const a of $('wheel').getAnimations({ subtree: true })) {
     if (a.animationName !== 'spin') continue;
     if (a.currentTime < FULL_TURNS / 2) a.currentTime += FULL_TURNS;
-    if (a.playbackRate !== -view.dir) a.playbackRate = -view.dir;
+    if (a.playbackRate !== -dir) a.playbackRate = -dir;
   }
 }
 
@@ -307,7 +381,7 @@ function renderOpponents() {
     const s = el(can ? 'button' : 'div', 'seat');
     s.dataset.seat = i;
     if (can) { s.classList.add('target'); s.onclick = () => send({ t: 'target', target: i }); }
-    if (view.turn === i || (racing() && view.first.who.includes(i))) s.classList.add('turn');
+    if ((stage ? stage.turn : view.turn) === i || (racing() && view.first.who.includes(i))) s.classList.add('turn');
     if (p.out) s.classList.add('gone');
     const head = el('div', 'seat-head');
     const nm = el('span', 'who', p.name); nm.dir = 'auto';
@@ -491,7 +565,7 @@ const canThrow = d => {
 function whyNot(d) {
   const c = cardById(d.keys[0]);
   if (view.phase === 'answer' && myTurn()) return t('answerHint', view.players[view.by].name);
-  if (!myTurn()) return view.turn >= 0 ? t('turnOf', view.players[view.turn].name) : '';
+  if (!myTurn()) return view.turn >= 0 && !stage ? t('turnOf', view.players[view.turn].name) : '';
   if (view.phase === 'open') return t('openHint', view.first.v);
   if (needless(c)) { warned = c.id; return t('shilEmpty'); }
   const info = c && cardInfo(c.v);
@@ -611,6 +685,8 @@ function renderActs(me) {
     hint.classList.add('strong');
     const mine = view.hand.find(c => c.v === view.first.v);
     if (mine) button(t('throwIt', view.first.v), () => send({ t: 'play', ids: [mine.id] }));
+  } else if (stage) {
+    hint.textContent = ''; // the banner says what is happening
   } else if (!myTurn()) {
     const n = view.players[view.turn].name;
     const now = view.phase === 'target' ? t('targetOf', n) : view.phase === 'answer' ? t('answerOf', n) : t('turnOf', n);
@@ -1025,8 +1101,8 @@ function play(events, from, before) {
     if (e.e === 'blind' && !e.ok) lines.push(t('evBlindBad', who));
     if (e.e === 'take') lines.push(t('evTake', who, e.n));
     if (e.e === 'burn' && (e.why === 'four' || still())) lines.push(t(e.why === 'four' ? 'evFour' : 'evBurn'));
-    if (e.e === 'skip') lines.push(t('evSkip', [...new Set(e.who)].map(nameOf).join(getLang() === 'ar' ? '، ' : ', ')));
-    if (e.e === 'reverse') lines.push(t('evReverse'));
+    if (e.e === 'skip' && !stage) lines.push(t('evSkip', e.who.map(nameOf).join(getLang() === 'ar' ? '، ' : ', ')));
+    if (e.e === 'reverse' && !stage) lines.push(t('evReverse') + (e.n > 1 ? ` ×${e.n}` : ''));
     if (e.e === 'flip') lines.push(t('evFlip'));
     if (e.e === 'shil') lines.push(t('evShil', nameOf(e.target), e.n));
     if (e.e === 'answer') lines.push(t('evAnswer', who));
@@ -1039,7 +1115,7 @@ function play(events, from, before) {
   const loud = has('answer') ? 'shil' : ['over', 'shil', 'burn', 'take', 'out', 'skip', 'reverse', 'flip', 'forgot', 'play', 'draw'].find(k => has(k));
   if (still()) { sound(loud); return; }
   // The burn sound waits for the card to arrive.
-  sound(loud === 'burn' ? 'play' : loud);
+  sound(['burn', 'skip', 'reverse'].includes(loud) ? 'play' : loud);
 
   if (has('deal')) { dealOut(); return; }
 
@@ -1092,31 +1168,7 @@ function play(events, from, before) {
     setTimeout(() => n.remove(), 2000);
   }
 
-  const skip = has('skip'), reverse = has('reverse');
-  if (skip) {
-    setTimeout(() => callout(cardName(6), 'pale'), 380);
-    setTimeout(() => {
-      for (const i of new Set(skip.who)) {
-        const n = seatNode(i);
-        if (!n) continue;
-        wisps(center(rect(n)), 56, 40);
-        n.classList.add('frozen');
-        setTimeout(() => n.classList.remove('frozen'), 1100);
-      }
-    }, 460);
-  }
-  if (reverse) {
-    setTimeout(() => {
-      turning = false;
-      if (!view) return;
-      setFlow();
-      callout(cardName(7));
-      blaze(1000);
-      const back = view.dir === 1 ? -1 : 1;
-      $('wheel').animate([{ transform: 'rotate(0)' }, { transform: `rotate(${back * 360}deg)` }], { duration: 1100, easing: 'cubic-bezier(.3,0,.15,1)' });
-      wave(center(pileBox()), pileBox().width * 2.6);
-    }, 400);
-  }
+  if (has('skip') || has('reverse')) playStage(lines);
 
   if (blind && !blind.ok) {
     const n = ghost(art(blind.card.v), pileBox(), 1);

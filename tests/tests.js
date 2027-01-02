@@ -158,6 +158,17 @@ test('skip passes one player each', () => {
   const s = table([[6, 6, 1], [1], [1], [1]], [2]); play(s, 0, 6); eq(s.turn, 2);
   const t = table([[6, 6, 1], [1], [1], [1]], [2]); play(t, 0, 6, 2); eq(t.turn, 3);
 });
+test('three 6s skip three times, the thrower too', () => {
+  const go = n => { const s = table([[6, 6, 6, 1], ...Array(n - 1).fill([1])], [2]); return [play(s, 0, 6, 3).find(e => e.e === 'skip').who, s.turn]; };
+  eq([2, 3, 4, 5].map(go), [[[1, 0, 1], 0], [[1, 2, 0], 1], [[1, 2, 3], 0], [[1, 2, 3], 4]]);
+  const out = table([[6, 6, 6], [1], [1]], [2]); out.players[0].down = [];
+  eq([play(out, 0, 6, 3).find(e => e.e === 'skip').who, out.turn], [[1, 2, 1], 2], 'not once they are out');
+  const end = table([[6], [1]], [2]); end.players[0].down = []; eq([!!play(end, 0, 6), end.phase, end.loser], [true, 'over', 1]);
+});
+test('every 7 turns the direction again', () => {
+  const go = n => { const s = table([[7, 7, 7, 1], [1], [1], [1]], [2]), e = play(s, 0, 7, n).find(e => e.e === 'reverse'); return [e.n, e.dir, s.dir, s.turn]; };
+  eq([1, 2, 3].map(go), [[1, -1, -1, 3], [2, 1, 1, 1], [3, -1, -1, 3]]);
+});
 test('skip with two players gives you another turn', () => {
   const s = table([[6, 1], [1]], [2]); play(s, 0, 6); eq(s.turn, 0);
 });

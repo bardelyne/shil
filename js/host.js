@@ -3,6 +3,9 @@
 import { newRound, act, owed, viewFor, LOSSES_TO_END } from './engine.js';
 import { botMove } from './bot.js';
 
+// 6s and 7s are shown one card at a time: when the first one acts, and how long each takes.
+export const BEAT_FIRST = 420, BEAT = 750;
+
 const TURN_LIMIT = 60000; // online only: after this a bot plays the turn
 const RETURN_TIME = 10000; // how long a dropped player has before a bot plays for them
 
@@ -111,7 +114,8 @@ export class Match {
       if (auto(s.turn)) {
         // Leave time to read what just happened.
         const heavy = events.some(e => ['burn', 'take', 'shil', 'flip', 'blind', 'start'].includes(e.e));
-        this.plan(s.turn, heavy ? 2000 : 1150);
+        const beats = events.reduce((n, e) => n + (e.e === 'skip' ? e.who.length : e.e === 'reverse' ? e.n : 0), 0);
+        this.plan(s.turn, beats ? BEAT_FIRST + beats * BEAT + 700 : heavy ? 2000 : 1150);
       } else this.limit(s.turn, resume);
     }
     this.wake(this.next ? this.next.at : null);

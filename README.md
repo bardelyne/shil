@@ -22,8 +22,8 @@ Empty your cards. Whoever is left holding them is the Carrier (الشيّال). 
 | --- | --- | --- |
 | 0 | صفر | Goes on anything. The pile drops to 0. |
 | 5 | أو أقل | The next player must answer with 5 or less. |
-| 6 | تخطّي | On a lower number, skips the next player. Each extra 6 skips one more. |
-| 7 | عكس | On a lower number, reverses direction. Just a 7 with two players. |
+| 6 | تخطّي | On a lower number, skips the next player. Each extra 6 skips one more, the thrower too when it comes round. |
+| 7 | عكس | On a lower number, reverses direction. Each extra 7 reverses it again. Just a 7 with two players. |
 | 8 | حرق | Goes on 8 or lower. Burns the pile and you play again. |
 | 9 | شفاف | Goes on 9 or lower. The next player answers the card under it. It counts as 9 when it is alone, on another 9, or brought up by Top-bottom. |
 | Shil! | شيل! | Pick a player to take the whole pile. A player who already got out can be brought back this way; everyone who got out after them moves up a place. If it is used on you, you can answer with your own and pick someone else. |

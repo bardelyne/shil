@@ -185,21 +185,15 @@ function land(s, seat, cards, ev) {
 
   // Skip and Reverse only work when they land on something lower.
   const lower = before === null || before < v;
+  // Each card counts: three 6s skip three times, the thrower too when it comes round to them.
   if (v === 6 && lower) {
-    const skipped = [];
-    for (let k = 1; k <= cards.length; k++) skipped.push(step(s, seat, k));
-    ev.push({ e: 'skip', p: seat, who: skipped });
-    // Count seats before retiring this player so the skip lands on the right people.
-    const out = cardsLeft(p) === 0;
-    let to = step(s, seat, cards.length + 1);
-    if (out && to === seat) to = step(s, seat, 1);
-    finish(s, seat, ev, { again: true });
-    if (s.phase === 'play') s.turn = to;
-    return;
+    retire(s, seat, ev); // someone who just got out is not there to be skipped
+    if (active(s) > 1) ev.push({ e: 'skip', p: seat, who: cards.map((_, k) => step(s, seat, k + 1)) });
+    return finish(s, seat, ev, { steps: cards.length + 1 });
   }
-  if (v === 7 && lower && active(s) > 2 && cards.length % 2) {
-    s.dir = -s.dir;
-    ev.push({ e: 'reverse', p: seat, dir: s.dir });
+  if (v === 7 && lower && active(s) > 2) {
+    if (cards.length % 2) s.dir = -s.dir;
+    ev.push({ e: 'reverse', p: seat, dir: s.dir, n: cards.length });
   }
   finish(s, seat, ev);
 }

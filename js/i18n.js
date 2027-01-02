@@ -107,8 +107,8 @@ const CARDS = {
   en: {
     0: ['Zero', 'Goes on anything. The pile drops to 0, so any card can follow.'],
     5: ['Or less', 'Goes on 5 or lower. The next player has to answer with 5 or less.'],
-    6: ['Skip', 'On a lower number, the next player loses their turn. Each extra 6 skips one more.'],
-    7: ['Reverse', 'On a lower number, play changes direction. With two players it is just a 7.'],
+    6: ['Skip', 'On a lower number, the next player loses their turn. Each extra 6 skips one more, even you when it comes round.'],
+    7: ['Reverse', 'On a lower number, play changes direction. Each extra 7 changes it again. With two players it is just a 7.'],
     8: ['Burn', 'Goes on 8 or lower. The whole pile leaves the game and you play again.'],
     9: ['See-through', 'Goes on 9 or lower. The next player answers the card under it. It counts as 9 when it is alone, on another 9, or brought up by Top-bottom.'],
     [SHIL]: ['Shil!', 'Pick a player to take the whole pile, even one who already got out: they are back in the game. If someone uses it on you, you can answer with your own and pick who takes the pile instead. It leaves the game once used.'],
@@ -117,8 +117,8 @@ const CARDS = {
   ar: {
     0: ['صفر', 'ينلعب فوق أي كرت. الساحة تصير 0، واللي بعدك يلعب أي شي.'],
     5: ['أو أقل', 'ينلعب فوق 5 أو أصغر. واللي بعدك لازم يلعب 5 أو أقل.'],
-    6: ['تخطّي', 'فوق رقم أصغر، يروح الدور على اللي بعدك. وكل 6 زيادة تتخطى لاعبًا آخر.'],
-    7: ['عكس', 'فوق رقم أصغر، ينعكس اتجاه اللعب. وبين لاعبين اثنين هو 7 عادي.'],
+    6: ['تخطّي', 'فوق رقم أصغر، يروح الدور على اللي بعدك. وكل 6 زيادة تتخطى لاعبًا آخر، حتى أنت إذا وصلك الدور.'],
+    7: ['عكس', 'فوق رقم أصغر، ينعكس اتجاه اللعب. وكل 7 زيادة تعكسه مرة ثانية. وبين لاعبين اثنين هو 7 عادي.'],
     8: ['حرق', 'ينلعب فوق 8 أو أقل. الساحة كلها تطلع من اللعبة، وتلعب مرة ثانية.'],
     9: ['شفاف', 'ينلعب فوق 9 أو أقل. اللي بعدك يلعب على الكرت اللي تحته. وينحسب 9 إذا كان وحده، أو فوق 9 ثاني، أو طلّعه «فوق تحت».'],
     [SHIL]: ['شيل!', 'اختر لاعبًا يشيل الساحة كلها، حتى لو كان خلّص كروته، فيرجع للعبة. وإذا لعبه أحد عليك، تقدر ترد بشيل! ثاني وتختار مين يشيل بدالك. وبعد استخدامه يطلع من اللعبة.'],
