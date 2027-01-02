@@ -12,7 +12,8 @@ export const FORGOT = 3; // cards drawn by a player who forgot to draw
 // Four copies of each of the 16 cards. Six players need 54 for the deal.
 export const COPIES = 4;
 
-const ANYTIME = new Set([0, 8, 9, FLIP, SHIL]);
+// 8 and 9 are not here: they have an effect, but are placed like any other number.
+const ANYTIME = new Set([0, FLIP, SHIL]);
 
 export function buildDeck() {
   const cards = [];

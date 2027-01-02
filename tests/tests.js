@@ -48,8 +48,15 @@ test('deal is 3 down, 3 up, 3 in hand', () => {
 test('equal or higher is playable, lower is not', () => {
   eq([fits(7, 7), fits(10, 7), fits(6, 7), fits(1, null)], [true, true, false, true]);
 });
-test('0, 8, 9, Flip and Shil go on anything', () => {
-  for (const v of [0, 8, 9, FLIP, SHIL]) { eq(fits(v, 13), true, v); eq(fits(v, 5), true, v); }
+test('0, Flip and Shil go on anything', () => {
+  for (const v of [0, FLIP, SHIL]) { eq(fits(v, 13), true, v); eq(fits(v, 5), true, v); }
+});
+test('8 and 9 are placed like any other number', () => {
+  eq([null, 0, 7, 8, 9, 12].map(on => fits(8, on)), [true, true, true, true, false, false]);
+  eq([null, 0, 8, 9, 10, 12].map(on => fits(9, on)), [true, true, true, true, false, false]);
+  eq([fits(8, 5), fits(9, 5)], [false, false], 'a 5 asks for 5 or less');
+  const s = table([[9, 8, 1], [1]], [12]); eq([play(s, 0, 9), play(s, 0, 8), viewFor(s, 0).canTake], [null, null, true]);
+  const g = table([[9, 1], [8, 7, 1]], [7]); play(g, 0, 9); eq([pileValue(g.pile), !!play(g, 1, 8)], [7, true], 'an 8 answers the 7 under a 9');
 });
 test('5 goes on lower numbers and must be answered with 5 or less', () => {
   eq([fits(5, 4), fits(5, 5), fits(5, 6), fits(3, 5), fits(6, 5), fits(13, 5)], [true, true, false, true, false, false]);
@@ -148,7 +155,7 @@ test('reverse changes direction with 3+, not with 2', () => {
   const t = table([[7, 1], [1]], [2]); play(t, 0, 7); eq([t.dir, t.turn], [1, 1]);
 });
 test('burn clears the pile and plays again', () => {
-  const s = table([[8, 1], [1]], [2, 13]); play(s, 0, 8); eq([s.pile.length, s.turn, s.burned], [0, 0, 3]);
+  const s = table([[8, 1], [1]], [2, 7]); play(s, 0, 8); eq([s.pile.length, s.turn, s.burned], [0, 0, 3]);
 });
 test('fourth equal card burns even across players', () => {
   const s = table([[4, 1], [1]], [2, 4, 4, 4]); play(s, 0, 4); eq([s.pile.length, s.turn], [0, 0]);

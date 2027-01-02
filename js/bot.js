@@ -2,7 +2,7 @@
 import { FLIP, SHIL, fits } from './engine.js';
 
 // How much a card is worth holding on to. Higher = keep for later.
-const WORTH = { 0: 22, 5: 7, 6: 8, 7: 7.5, 8: 19, 9: 20, 10: 10, 11: 11, 12: 12, 13: 13, [FLIP]: 21, [SHIL]: 30 };
+const WORTH = { 0: 22, 5: 7, 6: 8, 7: 7.5, 8: 11.5, 9: 9.5, 10: 10, 11: 11, 12: 12, 13: 13, [FLIP]: 21, [SHIL]: 30 };
 const worth = v => WORTH[v] ?? v;
 
 const left = p => p.handN + p.up.length + p.downN;
@@ -56,11 +56,12 @@ export function botMove(view, rnd = Math.random) {
   if (!groups.size) return { t: 'take' };
 
   const late = view.stock === 0;
-  // Two careful bots can trade the same few cards forever once the stock is
-  // gone, so now and then they play something unexpected.
-  if (late && rnd() < 0.1) {
-    const all = [...groups.values()][Math.floor(rnd() * groups.size)];
-    return { t: 'play', ids: [all[0].id] };
+  // Two careful bots can trade the same few cards forever, so now and then they
+  // play something unexpected, or only part of a set.
+  const odd = [...groups.values()].filter(all => all[0].v !== SHIL);
+  if (odd.length && rnd() < (late ? 0.15 : 0.05)) {
+    const all = odd[Math.floor(rnd() * odd.length)];
+    return { t: 'play', ids: all.slice(0, 1 + Math.floor(rnd() * all.length)).map(c => c.id) };
   }
   const danger = left(view.players[nextSeat(view)]) <= 3;
   let best = null;
