@@ -48,6 +48,15 @@ test('deal is 3 down, 3 up, 3 in hand', () => {
 test('equal or higher is playable, lower is not', () => {
   eq([fits(7, 7), fits(10, 7), fits(6, 7), fits(1, null)], [true, true, false, true]);
 });
+test('cards on the table keep their places', () => {
+  const s = newRound([0, 0], seeded(5)); const p = s.players[0];
+  Object.assign(s, { phase: 'play', turn: 0, stock: [], pile: [] }); p.hand = []; p.up = [C(12), C(1), C(5)]; p.down = [C(2), C(3), C(4)];
+  const go = a => { s.turn = 0; s.pile = []; return act(s, 0, a); }, at = () => { const v = viewFor(s, 1).players[0]; return [v.up.map(c => c.v), v.upAt, v.downAt]; };
+  go({ t: 'play', ids: [p.up[1].id] }); eq(at(), [[12, 5], [0, 2], [0, 1, 2]], 'the middle one left');
+  go({ t: 'play', ids: [p.up[0].id] }); eq(at(), [[5], [2], [0, 1, 2]]);
+  go({ t: 'play', ids: [p.up[0].id] }); go({ t: 'blind', i: 1 }); eq(at(), [[], [], [0, 2]], 'hidden cards too');
+  delete p.downAt; eq(viewFor(s, 1).players[0].downAt, [0, 1], 'rooms from before');
+});
 test('0, Flip and Shil go on anything', () => {
   for (const v of [0, FLIP, SHIL]) { eq(fits(v, 13), true, v); eq(fits(v, 5), true, v); }
 });
@@ -293,12 +302,14 @@ online('a room opens, fills up and refuses strangers', () => {
 });
 online('no message ever contains a card its player may not see', () => {
   const allowed = new Set(['play', 'flip', 'blind']);
-  let checked = 0, moves = 0;
+  let checked = 0, moves = 0, bad = null;
   for (let g = 0; g < 25; g++) {
     const L = lounge({ nap: g % 2 === 0 });
     const people = ['Ann', 'Bob', 'Cat'].map((n, i) => L.join(n, { create: !i }));
     people[0].say({ t: 'bots', change: 1, name: 'Bot' });
-    L.onSend = (ws, m, text) => {
+    // The room ignores errors while sending, so keep the first one and report it below.
+    L.onSend = (ws, m, text) => { try { inspect(ws, m, text); } catch (e) { bad ??= e; } };
+    const inspect = (ws, m, text) => {
       for (const o of people) if (text.includes(o.key)) throw new Error('a seat key was sent');
       if (m.t !== 'view') return;
       const s = L.room.match?.state;
@@ -307,7 +318,8 @@ online('no message ever contains a card its player may not see', () => {
       const look = o => { if (!o || typeof o !== 'object') return; if ('v' in o && 'id' in o && secret.has(o.id)) throw new Error('leaked ' + JSON.stringify(o)); Object.values(o).forEach(look); };
       look(m.view);
       for (const e of m.events) if (!allowed.has(e.e) && (e.card || e.cards)) throw new Error('card in event ' + e.e);
-      eq(Object.keys(m.view.players[0]).sort(), ['away', 'bot', 'downN', 'handN', 'losses', 'name', 'out', 'ready', 'up']);
+      eq(Object.keys(m.view.players[0]).sort(), ['away', 'bot', 'downAt', 'downN', 'handN', 'losses', 'name', 'out', 'ready', 'up', 'upAt']);
+      if (m.view.players.some(p => [...p.upAt, ...p.downAt].some(n => ![0, 1, 2].includes(n)))) throw new Error('places are only 0, 1 or 2');
       checked++;
     };
     people[0].say({ t: 'start' });
@@ -319,6 +331,7 @@ online('no message ever contains a card its player may not see', () => {
       const v = people[i].last().view;
       people[i].say({ t: 'act', a: v.owe ? { t: 'draw' } : botMove(v) });
     }
+    if (bad) throw bad;
     eq(people[0].last().view.phase, 'over');
     if (g === 24) lines.push(`      ${checked} messages checked, about ${Math.round(L.writes)} saves in the last round`);
   }

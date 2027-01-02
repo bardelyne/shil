@@ -50,6 +50,7 @@ export function newRound(seats, rnd = Math.random) {
   const stock = shuffle(buildDeck(), rnd);
   const players = seats.map(() => ({
     down: stock.splice(0, 3), up: stock.splice(0, 3), hand: stock.splice(0, 3),
+    upAt: [0, 1, 2], downAt: [0, 1, 2], // the place on the table of each card in `up` and `down`
     ready: false, out: false, due: false,
   }));
   return { phase: 'swap', players, stock, pile: [], burned: 0, turn: -1, dir: 1, order: [], loser: -1 };
@@ -57,6 +58,15 @@ export function newRound(seats, rnd = Math.random) {
 
 export const cardsLeft = p => p.hand.length + p.up.length + p.down.length;
 const active = s => s.players.filter(p => !p.out).length;
+
+// Cards leave a zone; the ones still on the table keep their places.
+function remove(p, zone, gone) {
+  const at = p[zone + 'At'];
+  if (at) p[zone + 'At'] = at.filter((_, k) => !gone(p[zone][k]));
+  p[zone] = p[zone].filter(c => !gone(c));
+}
+// Rooms saved by an older version have no places; their cards just line up.
+const places = (p, zone) => (p[zone + 'At'] || p[zone].map((_, k) => k)).slice();
 
 export function zoneOf(p) {
   return p.hand.length ? 'hand' : p.up.length ? 'up' : 'down';
@@ -298,7 +308,7 @@ function move(s, seat, a, rnd) {
     const card = a.t === 'play' && Array.isArray(a.ids) && a.ids.length === 1 && answers(p).find(c => c.id === a.ids[0]);
     if (!card) return null;
     const zone = zoneOf(p);
-    p[zone] = p[zone].filter(c => c !== card);
+    remove(p, zone, c => c === card);
     p.due = true;
     s.burned++;
     s.chain.push(seat);
@@ -322,7 +332,7 @@ function move(s, seat, a, rnd) {
     if (cards.length !== a.ids.length || cards.some(c => c.v !== cards[0].v)) return null;
     if (cards[0].v === SHIL && cards.length > 1) return null;
     if (!fits(cards[0].v, pileValue(s.pile))) return null;
-    p[zone] = p[zone].filter(c => !ids.has(c.id));
+    remove(p, zone, c => ids.has(c.id));
     ev.push({ e: 'play', p: seat, cards, zone });
     punish();
     land(s, seat, cards, ev);
@@ -332,7 +342,8 @@ function move(s, seat, a, rnd) {
 
   if (a.t === 'blind') {
     if (zone !== 'down' || !Number.isInteger(a.i) || !p.down[a.i]) return null;
-    const [card] = p.down.splice(a.i, 1);
+    const card = p.down[a.i];
+    remove(p, 'down', c => c === card);
     const ok = fits(card.v, pileValue(s.pile));
     ev.push({ e: 'blind', p: seat, card, ok });
     if (ok) {
@@ -378,7 +389,7 @@ export function viewFor(s, seat) {
     by: s.phase === 'answer' ? s.chain[s.chain.length - 1] : -1,
     canTake: s.phase === 'play' && s.turn === seat && canTake(s, seat),
     players: s.players.map(p => ({
-      handN: p.hand.length, up: p.up.slice(), downN: p.down.length, ready: p.ready, out: p.out,
+      handN: p.hand.length, up: p.up.slice(), downN: p.down.length, upAt: places(p, 'up'), downAt: places(p, 'down'), ready: p.ready, out: p.out,
     })),
   };
 }

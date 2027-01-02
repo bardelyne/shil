@@ -286,6 +286,13 @@ function pips(n) {
   return s;
 }
 
+// What lies in each of a player's three places: the card on top, and the number
+// of the hidden card under it (-1 for none). Empty places stay empty.
+const spots = p => [0, 1, 2].map(c => ({
+  up: p.up[p.upAt ? p.upAt.indexOf(c) : c],
+  down: p.downAt ? p.downAt.indexOf(c) : p.downN > c ? c : -1,
+}));
+
 function renderOpponents() {
   const n = view.players.length;
   const box = $('opps');
@@ -309,15 +316,14 @@ function renderOpponents() {
     if (p.out) s.append(el('span', 'tag', t('places')[view.order.indexOf(i)]));
     else {
       const row = el('div', 'minis');
-      for (let c = 0; c < 3; c++) {
-        const up = p.up[c];
-        const m = el('span', 'mini' + (up ? '' : p.downN > c ? ' back' : ' none'));
+      for (const { up, down } of spots(p)) {
+        const m = el('span', 'mini' + (up ? '' : down >= 0 ? ' back' : ' none'));
         if (up) {
           m.style.backgroundImage = `url(${art(up.v)})`;
           m.append(el('b', '', SHORT[up.v] ?? up.v));
           m.title = cardName(up.v);
-        } else if (p.downN > c) m.style.backgroundImage = `url(${BACK})`;
-        const slot = el('span', 'mini-slot' + (up && p.downN > c ? ' over' : ''));
+        } else if (down >= 0) m.style.backgroundImage = `url(${BACK})`;
+        const slot = el('span', 'mini-slot' + (up && down >= 0 ? ' over' : ''));
         slot.append(m);
         row.append(slot);
       }
@@ -382,11 +388,10 @@ function renderSlots(me) {
   $('heldZone').classList.toggle('live', swapping ? swapPick === null : playing && z === 'hand');
   $('heldZone').classList.toggle('empty', !view.hand.length);
   const slots = [];
-  for (let c = 0; c < 3; c++) {
+  for (const { up, down } of spots(me)) {
     const s = el('div', 'slot');
-    const up = me.up[c];
     if (up) {
-      if (me.downN > c) s.append(cardBack());
+      if (down >= 0) s.append(cardBack());
       const b = cardFace(up);
       if (view.phase === 'swap' && !me.ready) {
         b.classList.toggle('hint', swapPick !== null);
@@ -397,15 +402,15 @@ function renderSlots(me) {
       } else setupPick(b, up, z === 'up');
       if (drag.held.has(up.id)) b.style.visibility = 'hidden';
       s.append(b);
-    } else if (me.downN > c) {
+    } else if (down >= 0) {
       const live = z === 'down' && myTurn() && view.phase === 'play';
       const b = cardBack(live ? 'button' : 'div');
       if (live) {
         b.classList.add('hint');
-        b.dataset.down = c;
-        if (drag.held.has('down' + c)) b.style.visibility = 'hidden';
+        b.dataset.down = down;
+        if (drag.held.has('down' + down)) b.style.visibility = 'hidden';
         b.setAttribute('aria-label', t('blindHint'));
-        b.onclick = () => send({ t: 'blind', i: c });
+        b.onclick = () => send({ t: 'blind', i: down });
       }
       s.append(b);
     }
