@@ -6,7 +6,7 @@ import { t, setLang, getLang, cardInfo, cardName, SPECIALS, store, botNames } fr
 import { sound, soundOn, toggleSound } from './sound.js';
 import { makeDrag } from './drag.js';
 import { buildHome } from './home.js';
-import { center, burst, wave, fire, smoke, implode, wisps, trail } from './fx.js';
+import { clearEffects, center, burst, wave, fire, smoke, implode, wisps, trail } from './fx.js';
 
 const $ = id => document.getElementById(id);
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -37,6 +37,7 @@ const send = a => (solo ? solo.act(0, a) : room?.act(a));
 
 // ---------- screens ----------
 function show(id) {
+  if ($(id).hidden) clearEffects();
   for (const s of document.querySelectorAll('.screen')) s.hidden = s.id !== id;
 }
 

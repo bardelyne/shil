@@ -44,9 +44,9 @@ function ambient(dt) {
   drift += dt;
   if (drift < 0.13) return;
   drift = 0;
-  add({ s: 'ember', x: R(0, W), y: H + 8, vy: R(-62, -24), vx: R(-10, 10), size: R(3, 9), life: R(6, 12), sway: R(8, 26), alpha: R(0.35, 0.9) });
+  add({ air: true, s: 'ember', x: R(0, W), y: H + 8, vy: R(-62, -24), vx: R(-10, 10), size: R(3, 9), life: R(6, 12), sway: R(8, 26), alpha: R(0.35, 0.9) });
   if (Math.random() < 0.16) {
-    add({ s: 'smoke', x: R(-40, W), y: R(H * 0.35, H), vx: R(6, 20), vy: R(-12, -4), size: R(160, 340), life: R(8, 14), grow: 14, alpha: 0.5 });
+    add({ air: true, s: 'smoke', x: R(-40, W), y: R(H * 0.35, H), vx: R(6, 20), vy: R(-12, -4), size: R(160, 340), life: R(8, 14), grow: 14, alpha: 0.5 });
   }
 }
 
@@ -96,6 +96,9 @@ calm.addEventListener('change', () => (calm.matches ? stop() : start()));
 resize(); start();
 
 // ---------- effects ----------
+// One screen's effects must not play on over the next. Only what drifts in the air stays.
+export function clearEffects() { parts = parts.filter(p => p.air); waves = []; }
+
 export const center = r => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
 
 export function burst({ x, y }, n = 22, kind = 'ember', power = 190) {
