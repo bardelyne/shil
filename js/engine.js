@@ -150,7 +150,6 @@ function burn(s, seat, ev, why) {
 function land(s, seat, cards, ev) {
   const p = s.players[seat];
   const v = cards[0].v;
-  const before = pileValue(s.pile);
   p.due = true;
 
   if (v === SHIL) {
@@ -183,15 +182,14 @@ function land(s, seat, cards, ev) {
     return finish(s, seat, ev, { again: true });
   }
 
-  // Skip and Reverse only work when they land on something lower.
-  const lower = before === null || before < v;
+  // Skip and Reverse work on any card they can be played on, an equal one too.
   // Each card counts: three 6s skip three times, the thrower too when it comes round to them.
-  if (v === 6 && lower) {
+  if (v === 6) {
     retire(s, seat, ev); // someone who just got out is not there to be skipped
     if (active(s) > 1) ev.push({ e: 'skip', p: seat, who: cards.map((_, k) => step(s, seat, k + 1)) });
     return finish(s, seat, ev, { steps: cards.length + 1 });
   }
-  if (v === 7 && lower && active(s) > 2) {
+  if (v === 7 && active(s) > 2) {
     if (cards.length % 2) s.dir = -s.dir;
     ev.push({ e: 'reverse', p: seat, dir: s.dir, n: cards.length });
   }

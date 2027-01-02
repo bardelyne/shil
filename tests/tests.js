@@ -172,8 +172,11 @@ test('every 7 turns the direction again', () => {
 test('skip with two players gives you another turn', () => {
   const s = table([[6, 1], [1]], [2]); play(s, 0, 6); eq(s.turn, 0);
 });
-test('skip on an equal 6 is just a number', () => {
-  const s = table([[6, 1], [1], [1]], [6]); play(s, 0, 6); eq(s.turn, 1);
+test('6 and 7 work on an equal card too, and on what a 9 shows', () => {
+  const s = table([[6, 1], [6, 1], [1], [1]], [6]); play(s, 0, 6); eq(s.turn, 2);
+  const t = table([[7, 1], [1], [7, 1]], [2]); play(t, 0, 7); eq([t.dir, t.turn], [-1, 2]); play(t, 2, 7); eq([t.dir, t.turn], [1, 0]);
+  const g = table([[6, 1], [1], [1]], [6, 9]); play(g, 0, 6); eq(g.turn, 2);
+  eq([5, 6, 7, 8, 9].map(v => [v - 1, v, v + 1].map(on => fits(v, on))), [[true, true, false], [false, true, false], [true, true, false], [true, true, false], [true, true, false]]);
 });
 test('skip played as a last card still skips', () => {
   const s = table([[6], [1], [1], [1]], [2]); s.players[0].down = [];
