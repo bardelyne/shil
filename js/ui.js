@@ -102,7 +102,7 @@ function startSolo() {
 }
 
 function resetTable() {
-  drag.cancel(); dropped.clear(); trade = null;
+  dropDeal(); drag.cancel(); dropped.clear(); trade = null;
   view = null; picked = []; swapPick = null;
   clearTimeout(resultTimer);
   $('banner').textContent = '';
@@ -205,6 +205,7 @@ function onView(v, events) {
   const from = snapshot(events, v);
   view = v;
   if (events.some(e => e.e === 'deal')) resetForDeal();
+  else if (v.phase !== 'swap') dropDeal();
   const mine = [...v.hand, ...v.players[v.you].up].map(c => c.id);
   drag.settle(d => (d.kind === 'swap' ? v.players[v.you].up.some(c => c.id === trade?.hand) : d.kind === 'blind' ? v.players[v.you].downN < d.downN : !mine.includes(d.keys[0])));
   picked = picked.filter(id => mine.includes(id));
@@ -225,6 +226,7 @@ function onView(v, events) {
 }
 
 function resetForDeal() {
+  dropDeal();
   picked = []; swapPick = null;
   clearTimeout(resultTimer);
   if ($('result').open) $('result').close();
@@ -259,6 +261,7 @@ function render() {
   renderSlots(me);
   renderHand(me);
   renderActs(me);
+  dressDeal();
   tick();
 }
 
@@ -824,27 +827,153 @@ async function sweep(n, to, { hand = false, delay = 0 } = {}) {
   quake(seatNode(to), hand);
 }
 
-function dealOut() {
-  const n = view.players.length;
-  const stock = rect($('stock'));
-  const order = Array.from({ length: n }, (_, k) => (view.you + k) % n);
-  let k = 0;
-  for (let round = 0; round < 3; round++) {
-    for (const i of order) {
-      const delay = k++ * 55;
-      if (i === view.you) {
-        const slot = $('slots').children[round]?.lastElementChild;
-        const mine = $('hand').children[round];
-        if (slot) flyIn(slot, stock, { delay, flip: true, ms: 520 });
-        if (mine) flyToHand(mine, stock, { delay: delay + 480, flip: true, ms: 560 });
-      } else {
-        const mini = seatNode(i)?.querySelectorAll('.mini')[round];
-        if (mini) flyIn(mini, stock, { delay, flip: true, ms: 480, spin: 40 });
-      }
-      setTimeout(() => sound('play'), delay);
-    }
+// The start of a round: a shuffle, then one card at a time around the table.
+// First the hidden cards, then the visible ones on top of them, then the hands.
+// `deal` knows what has landed, so the table can be redrawn at any moment.
+let deal = null;
+const ROWS = ['down', 'up', 'hand'];
+
+function dressDeal() {
+  if (!deal) return;
+  const has = (i, row, c) => deal.landed.has(`${i}${row}${c}`);
+  const see = (n, yes) => { if (n) n.style.visibility = yes ? '' : 'hidden'; };
+  for (let c = 0; c < 3; c++) {
+    const s = $('slots').children[c];
+    see(s?.firstElementChild, has(view.you, 'down', c));
+    see(s?.lastElementChild, has(view.you, 'up', c));
+    see($('hand').children[c], has(view.you, 'hand', c));
   }
+  for (const seat of $('opps').children) {
+    const i = seat.dataset.seat;
+    seat.classList.remove('ready');
+    seat.querySelectorAll('.mini-slot').forEach((s, c) => {
+      s.classList.toggle('bare', !has(i, 'down', c));
+      see(s.firstElementChild, has(i, 'up', c));
+    });
+    const n = [0, 1, 2].filter(c => has(i, 'hand', c)).length, badge = seat.querySelector('.in-hand');
+    if (badge) { badge.textContent = n; see(badge, n); }
+  }
+  const left = $('stock').querySelector('b');
+  if (left) left.textContent = view.stock + deal.left;
 }
+
+// Where a dealt card comes to rest: its box, tilt and picture.
+function dealSpot(i, row, c) {
+  const flat = (r, w, h, src, tilt = '0deg') => ({ left: r.left + (r.width - w) / 2, top: r.top + (r.height - h) / 2, width: w, height: h, src, tilt });
+  const of = n => n && flat(rect(n), n.offsetWidth, n.offsetHeight, n.style.backgroundImage.slice(5, -2), n.style.rotate || '0deg');
+  if (i === view.you) {
+    if (row === 'hand') return of($('hand').children[c]);
+    const s = $('slots').children[c];
+    return of(row === 'down' ? s?.firstElementChild : s?.lastElementChild);
+  }
+  const seat = seatNode(i), slot = seat?.querySelectorAll('.mini-slot')[c], mini = slot?.firstElementChild;
+  if (!mini) return null;
+  if (row === 'up') return of(mini);
+  const w = mini.offsetWidth, h = mini.offsetHeight;
+  if (row === 'down') return { left: rect(slot).left, top: rect(slot).top, width: w, height: h, src: BACK, tilt: '0deg' };
+  return flat(rect(seat.querySelector('.in-hand')), w * 0.7, h * 0.7, BACK);
+}
+
+function dealCard(me, i, row, c) {
+  const to = dealSpot(i, row, c), from = rect($('stock').querySelector('.card')) || rect($('stock'));
+  me.left--;
+  const land = () => { me.landed.add(`${i}${row}${c}`); if (deal === me) dressDeal(); };
+  if (!to?.width || !from?.width) return land();
+  const g = ghost(BACK, to);
+  g.style.setProperty('--tilt', to.tilt);
+  me.ghosts.add(g);
+  const a = center(from), b = center(to), dx = a.x - b.x, dy = a.y - b.y;
+  const size = from.height / to.height, lift = Math.min(70, Math.hypot(dx, dy) * 0.16);
+  const mine = i === view.you, face = to.src !== BACK;
+  const spin = dx > 0 ? 26 : -26;
+  const at = (k, up, s, y, turn, offset) => ({ transform: `perspective(900px) translate(${dx * k}px,${dy * k - up}px) scale(${s}) rotateY(${y}deg) rotate(${turn}deg)`, offset });
+  const mix = k => 1 + (size - 1) * k;
+  const time = { duration: face ? 540 : 420, easing: 'cubic-bezier(.3,.1,.25,1)', fill: 'both' };
+  // A card everyone may see turns over just above its place.
+  const path = face
+    ? [at(1, 0, size, 0, 0, 0), at(0.3, lift, mix(0.3) * 1.08, 0, spin * 0.5, 0.42), at(0.12, lift * 0.8, 1.16, 90, spin * 0.2, 0.62), at(0.12, lift * 0.8, 1.16, -90, spin * 0.2, 0.62), at(0, 10, 1.12, 0, 0, 0.84), at(0, 0, 1, 0, 0, 1)]
+    : [at(1, 0, size, 0, 0, 0), at(0.4, lift, mix(0.4) * 1.05, 0, spin, 0.45), at(0, 6, 1.08, 0, 0, 0.84), at(0, 0, 1, 0, 0, 1)];
+  if (face) {
+    const back = `url(${BACK})`, front = `url(${to.src})`;
+    g.animate([{ backgroundImage: back, offset: 0 }, { backgroundImage: back, offset: 0.62 }, { backgroundImage: front, offset: 0.62 }, { backgroundImage: front, offset: 1 }], time);
+  }
+  sound('deal');
+  g.animate(path, time).finished.then(() => {
+    g.remove(); me.ghosts.delete(g);
+    if (deal !== me) return;
+    land();
+    if (mine) burst(b, face ? 7 : 4, 'ember', face ? 120 : 70);
+  }, () => {});
+}
+
+// The deck splits in two and closes again.
+async function shuffleDeck(me) {
+  const top = $('stock').querySelector('.card');
+  if (!top) return;
+  const r = rect(top), box = { left: r.left, top: r.top, width: r.width, height: r.height };
+  for (let i = 0; i < 8; i++) {
+    const g = ghost(BACK, box);
+    g.style.setProperty('--tilt', '0deg');
+    me.ghosts.add(g);
+    const side = i % 2 ? 1 : -1, x = side * r.width * 0.5, y = (i - 4) * 2;
+    g.animate([
+      { transform: 'none' },
+      { transform: `translate(${x}px,${y}px) rotate(${side * 9}deg)`, offset: 0.35 },
+      { transform: `translate(${x}px,${y}px) rotate(${side * 9}deg)`, offset: 0.45 },
+      { transform: 'none' },
+    ], { duration: 460, delay: i * 26, easing: 'ease-in-out', fill: 'both' }).finished.then(() => { g.remove(); me.ghosts.delete(g); }, () => {});
+    setTimeout(() => { if (deal === me) sound('deal'); }, 200 + i * 42);
+  }
+  await wait(680);
+}
+
+async function dealOut() {
+  const n = view.players.length;
+  const me = deal = { landed: new Set(), ghosts: new Set(), left: n * 9 };
+  $('game').classList.add('dealing');
+  dressDeal();
+  const gap = Math.min(140, Math.max(58, 3300 / (n * 9)));
+  await shuffleDeck(me);
+  for (const row of ROWS) {
+    for (let c = 0; c < 3; c++) {
+      for (let k = 0; k < n; k++) {
+        if (deal !== me) return;
+        dealCard(me, (view.you + k) % n, row, c);
+        dressDeal();
+        await wait(gap);
+      }
+    }
+    await wait(row === 'hand' ? 560 : 230);
+  }
+  if (deal === me) finishDeal();
+}
+
+// Clears the deal away; every card is then simply where it belongs.
+function dropDeal() {
+  if (!deal) return;
+  const { ghosts } = deal;
+  deal = null;
+  ghosts.forEach(g => g.remove());
+  $('game').classList.remove('dealing');
+}
+function finishDeal() {
+  if (!deal) return;
+  dropDeal();
+  if (view) render();
+}
+
+// Tapping the table skips the rest of the deal, and that tap does nothing else.
+let skipTap = false;
+$('game').addEventListener('pointerdown', e => {
+  skipTap = !!deal && !e.target.closest('.bar');
+  if (skipTap) finishDeal();
+}, true);
+$('game').addEventListener('click', e => {
+  if (!skipTap) return;
+  skipTap = false;
+  e.stopPropagation(); e.preventDefault();
+}, true);
+document.addEventListener('visibilitychange', () => { if (document.hidden) finishDeal(); });
 
 // Cards picked up from the stock turn over on their way to your hand.
 function drawCards(before) {

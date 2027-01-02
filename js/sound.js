@@ -41,6 +41,7 @@ function tone(freq, at, len, gain = 0.08, type = 'triangle') {
 
 const SOUNDS = {
   play: () => noise(0.09, 2400, 0.9, 0.35, 900),
+  deal: () => noise(0.06, 1900 + Math.random() * 900, 0.9, 0.24, 800),
   draw: () => noise(0.12, 1500, 0.9, 0.3, 3200),
   forgot: () => { tone(330, 0, 0.16, 0.09); tone(233, 0.13, 0.3, 0.1); },
   take: () => { noise(0.35, 700, 0.8, 0.4, 160); tone(110, 0, 0.35, 0.14); },

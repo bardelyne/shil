@@ -28,6 +28,19 @@ img { -webkit-user-drag: none; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 button, input { font: inherit; color: inherit; }
 button { cursor: pointer; }
+
+/* Scrollbars: an ember sliding along a thin line. */
+::-webkit-scrollbar { width: 14px; height: 10px; }
+::-webkit-scrollbar-button { display: none; }
+::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-track { margin: 16px; background: linear-gradient(var(--edge), var(--edge)) center / 2px 100% no-repeat; }
+::-webkit-scrollbar-track:horizontal { background-size: 100% 2px; }
+::-webkit-scrollbar-thumb { min-height: 56px; min-width: 56px; border: 4px solid transparent; border-radius: 9px; background: linear-gradient(#ff8a4c, var(--ember) 45%, #7d2a2c) padding-box; }
+::-webkit-scrollbar-thumb:horizontal { border-width: 2px; background: linear-gradient(90deg, #7d2a2c, var(--ember), #7d2a2c) padding-box; }
+::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active { border-width: 3px; background: linear-gradient(#ffc08a, #ff7a5c 45%, #b53a38) padding-box; }
+@supports not selector(::-webkit-scrollbar) {
+  * { scrollbar-width: thin; scrollbar-color: #c94b47 transparent; }
+}
 button:disabled { cursor: default; }
 :focus-visible { outline: 2px solid var(--ghost); outline-offset: 2px; }
 h2, h3 { font-family: var(--display); line-height: 1.2; }
@@ -204,6 +217,7 @@ input {
 /* The hidden card peeks out from behind the visible one. */
 .mini-slot.over { padding-top: calc(var(--mw) * .2); }
 .mini-slot.over::before { content: ''; position: absolute; inset: 0 0 auto; aspect-ratio: var(--ratio); border-radius: 8%; background: url(assets/cards/back.webp) center / cover; filter: brightness(1.35); outline: 1px solid rgb(255 95 87 / .6); outline-offset: -1px; }
+.mini-slot.bare::before { visibility: hidden; }
 .mini {
   position: relative;
   width: var(--mw); aspect-ratio: var(--ratio); border-radius: 8%; display: grid; place-items: center;
@@ -275,7 +289,7 @@ button.stack { background: none; border: 0; padding: 0; }
   --room: min(100vw - 24px, 1080px);
   --step: clamp(30px, calc((var(--room) - var(--cw)) / max(1, var(--count) - 1)), calc(var(--cw) + 8px));
   display: flex; max-width: 100%; min-height: calc(var(--cw) * 442 / 326 + 28px); padding: 16px 14px 12px;
-  overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: var(--edge) transparent;
+  overflow-x: auto; overflow-y: hidden;
 }
 .hand .card + .card { margin-left: calc(var(--step) - var(--cw)); }
 .my-turn button.card:not(.dim):hover { transform: perspective(700px) translateY(-9px) rotateX(9deg) scale(1.04); filter: brightness(1.18); }
@@ -301,6 +315,9 @@ button.stack { background: none; border: 0; padding: 0; }
 .acts .btn { flex: none; min-width: 120px; }
 
 .ghost { position: fixed; z-index: 20; pointer-events: none; border-radius: 6% / 4.5%; background: center / 100% 100%; rotate: var(--tilt); }
+/* While cards are being dealt, the buttons wait. */
+.acts { transition: opacity .3s; }
+.dealing .acts { opacity: 0; pointer-events: none; transition: none; }
 .ghost.burning { animation: burn 1.1s ease-in forwards; }
 .ghost.slam { z-index: 22; animation: slam .36s cubic-bezier(.6,0,.9,.4) backwards; }
 .ghost.slam.burning { animation: burn 1s ease-in forwards; }
@@ -324,8 +341,9 @@ dialog::backdrop { background: rgb(5 6 8 / .78); }
 .sheet { padding: 24px; display: grid; gap: 14px; }
 .sheet h2 { font-size: 28px; }
 .sheet h3 { font-size: 18px; margin-top: 16px; color: var(--ember); }
-.sheet .btn[data-close] { position: sticky; bottom: 16px; }
-.sheet .row .btn[data-close] { position: static; }
+/* It stays in reach while the text scrolls away behind it, not below it. */
+.sheet .btn[data-close] { position: sticky; bottom: 18px; box-shadow: 0 12px 0 12px #12151a, 0 -4px 14px 10px #12151a; }
+.sheet .row .btn[data-close] { position: static; box-shadow: none; }
 dialog:has(.small) { width: min(94vw, 400px); }
 .small { text-align: center; justify-items: stretch; }
 /* Final places: gold, silver and bronze, and ember for whoever lost. */
